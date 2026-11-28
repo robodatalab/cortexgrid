@@ -15,7 +15,7 @@ RUN --mount=type=bind,source=uv.lock,target=uv.lock \
     uv sync --locked --no-install-project --group control-plane
 
 # pyproject.toml's readme and license-files; `uv sync` builds the project and needs both.
-COPY docs/cortexgrid/README.md ./docs/cortexgrid/README.md
+COPY docs/cortexgrid.md ./docs/cortexgrid.md
 COPY LICENSE ./
 COPY cortexgrid/ ./cortexgrid/
 COPY jobs_control_plane/ ./jobs_control_plane/
