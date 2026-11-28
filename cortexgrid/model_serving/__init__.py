@@ -24,7 +24,7 @@ Naming: the Ray Serve application is named "<family>__<suffix>__<run_name>",
 followed by "__<config_fingerprint>" for a deployment given a config.
 This relies on family/suffix/run_name not containing the literal "__".
 
-See [docs/cortexgrid/model-serving.md](../../docs/cortexgrid/model-serving.md)
+See [docs/design/model-serving.md](../../docs/design/model-serving.md)
 for the end-to-end design.
 """
 
