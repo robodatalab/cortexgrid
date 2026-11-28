@@ -10,9 +10,11 @@ def get_mlflow_tracking_uri() -> str:
 
 @functools.cache
 def get_jobs_control_plane_uri() -> str:
-    """Base URL of the jobs control plane, which keeps cortexgrid's own records.
-    Cached: every job and registry lookup goes through it, and asking the
-    secrets server each time would add a round trip to each of them."""
+    """Read the jobs control plane's URL, once per process.
+
+    Returns:
+        Its base URL.
+    """
     return get_secret("JOBS_CONTROL_PLANE_URI")
 
 
@@ -21,20 +23,28 @@ def get_ray_job_server_uri() -> str:
 
 
 def get_ray_serve_uri() -> str:
-    """HTTP base URL where Ray Serve apps are reachable (data plane, port 8000)."""
+    """Read the URL Ray Serve apps are served under.
+
+    Returns:
+        Its base URL.
+    """
     return get_secret("RAY_SERVE_URI")
 
 
 def get_ray_serve_applications_uri() -> str:
-    """Dashboard REST endpoint for declarative Serve app management."""
+    """Build the Ray dashboard endpoint that manages Serve apps.
+
+    Returns:
+        The URL of `/api/serve/applications/`.
+    """
     return f"{get_ray_job_server_uri()}/api/serve/applications/"
 
 
 def get_ray_nodes_uri() -> str:
-    """Dashboard state-API endpoint listing the cluster's nodes.
+    """Build the Ray state-API endpoint that lists the cluster's nodes.
 
-    Unlike the older `/nodes` dashboard route, this one reports each node's
-    labels and totals in snake_case, exactly as the raylet holds them.
+    Returns:
+        The URL of `/api/v0/nodes`.
     """
     return f"{get_ray_job_server_uri()}/api/v0/nodes"
 

@@ -1,9 +1,3 @@
-"""cortexgrid's experiments and runs.
-
-cortexgrid keeps its own record of each experiment and run with the jobs
-control plane. Each maps onto an MLflow experiment and run, which exist only
-so MLflow can display the run's metrics and params; the run id is MLflow's."""
-
 from __future__ import annotations
 
 import logging
@@ -34,7 +28,14 @@ class Experiment:
 
     @classmethod
     def init(cls, name: str | None = None) -> "Experiment":
-        """Create a new run, in a new or existing experiment. Once per process."""
+        """Start a new run in the named experiment, creating the experiment if needed.
+
+        Args:
+            name: The experiment's name; None generates one.
+
+        Returns:
+            The active run; this process's existing one if it has one.
+        """
         logging.basicConfig(
             level=logging.INFO,
             format="%(asctime)s.%(msecs)03d %(levelname)s %(name)s: %(message)s",
@@ -62,7 +63,11 @@ class Experiment:
 
     @classmethod
     def from_experiment(cls, experiment_name: str, run_id: str) -> "Experiment":
-        """Bind to an existing experiment+run. Once per process."""
+        """Attach this process to an existing run.
+
+        Returns:
+            The active run.
+        """
         logging.basicConfig(
             level=logging.INFO,
             format="%(asctime)s.%(msecs)03d %(levelname)s %(name)s: %(message)s",
@@ -89,7 +94,11 @@ class Experiment:
         return instance
 
     def get_jobs(self) -> list[str]:
-        """Return cortexgrid job IDs submitted against this experiment+run."""
+        """List the run's jobs.
+
+        Returns:
+            Their job ids.
+        """
         return [job.job_id for job in list_experiment_run_jobs(self.run_id)]
 
     @classmethod
@@ -100,7 +109,7 @@ class Experiment:
 
     @classmethod
     def close(cls) -> None:
-        """Detach the active experiment so a different one can be init'd in this process."""
+        """Detach the active run, so this process can start another."""
         set_instance(None)
 
 
@@ -150,11 +159,6 @@ def _try_create_experiment_and_run(
 
 
 def _create_mlflow_experiment(client: MlflowClient, name: str) -> str:
-    """Create the MLflow experiment an experiment's runs log their metrics to.
-
-    MLflow reserves a name forever, deleted experiments included, so a name it
-    still holds from an earlier experiment gets a unique suffix. Nothing looks
-    an MLflow experiment up by name: cortexgrid's record keeps its id."""
     try:
         return client.create_experiment(name=name)
     except MlflowException as exc:
@@ -164,14 +168,7 @@ def _create_mlflow_experiment(client: MlflowClient, name: str) -> str:
 
 
 def delete_run(run_id: str) -> None:
-    """Delete a run: cancel its Ray attempts, wipe its S3 job packages and
-    models, soft-delete its MLflow run, and drop cortexgrid's record of it
-    (its jobs, results and checkpoints go with it).
-
-    stop_experiment_run_jobs runs first so the control plane stops spawning
-    fresh Ray attempts for retry=True jobs before we tear the run down.
-
-    Idempotent: a run cortexgrid has no record of is treated as success."""
+    """Stop a run's jobs and delete the run with its files, models and records."""
     log.info("delete_run(%s): start", run_id)
     if state.get("runs", run_id) is None:
         log.info("delete_run(%s): early-exit, run not found", run_id)
@@ -194,21 +191,18 @@ def delete_run(run_id: str) -> None:
 
 
 def list_run_ids_in_experiment(name: str) -> list[str]:
-    """Return the run IDs of every run in the named experiment."""
+    """List the runs of an experiment.
+
+    Returns:
+        Their run ids.
+    """
     return [
         run["run_id"] for run in state.get("runs", params={"experiment_name": name})
     ]
 
 
 def delete_experiment(name: str) -> None:
-    """Delete every run in the experiment, then the experiment itself.
-
-    Its MLflow experiment is soft-deleted and keeps its name: MLflow never
-    frees one, so `Experiment.init(name)` gives a new experiment of the same
-    name an MLflow experiment under a suffixed name instead.
-
-    Idempotent: an experiment cortexgrid has no record of is treated as
-    success."""
+    """Delete every run of an experiment, then the experiment."""
     log.info("delete_experiment(%r): start", name)
     record = state.get("experiments", name)
     if record is None:
@@ -225,7 +219,11 @@ def delete_experiment(name: str) -> None:
 
 
 def list_experiments() -> list[Experiment]:
-    """Every run cortexgrid knows of, as (experiment_name, run_id) pairs."""
+    """List every run cortexgrid has a record of.
+
+    Returns:
+        One `Experiment` per run.
+    """
     return [
         Experiment(run["experiment_name"], run_id=run["run_id"])
         for run in state.get("runs")
@@ -233,7 +231,11 @@ def list_experiments() -> list[Experiment]:
 
 
 def get_experiment_by_run_name(run_name: str) -> Experiment:
-    """Resolve a run by its haikunator name back to its (experiment_name, run_id) pair."""
+    """Find a run by its name.
+
+    Returns:
+        The run, as an `Experiment`.
+    """
     runs = state.get("runs", params={"run_name": run_name})
     if not runs:
         raise ValueError(f"No run named {run_name!r}")

@@ -17,9 +17,11 @@ _BUNDLE_FINGERPRINT_TAG = "serve_bundle_fingerprint"
 
 
 def metadata_to_tags(meta: BundleMetadata) -> dict[str, str]:
-    """Serialise BundleMetadata to registry tags. The inverse of
-    `metadata_from_tags`; lives here next to the consumer so the tag schema
-    stays in one place."""
+    """Serialise bundle metadata to registry tags.
+
+    Returns:
+        The tags.
+    """
     return {
         _CLASS_IMPORT_PATH_TAG: meta.class_import_path,
         _BUNDLE_URL_TAG: meta.bundle_url,
@@ -29,8 +31,11 @@ def metadata_to_tags(meta: BundleMetadata) -> dict[str, str]:
 
 
 def metadata_from_tags(tags: dict[str, str]) -> BundleMetadata:
-    """Deserialise BundleMetadata from a registry entry's tags. Raises
-    KeyError for a missing bundle URL or class import path."""
+    """Read bundle metadata from a registry entry's tags.
+
+    Returns:
+        The metadata.
+    """
     return BundleMetadata(
         bundle_url=tags[_BUNDLE_URL_TAG],
         class_import_path=tags[_CLASS_IMPORT_PATH_TAG],
@@ -53,13 +58,20 @@ _MODELS_TAG = "models"
 
 
 def has_requirement_tags(tags: dict[str, str]) -> bool:
-    """Whether requirements were ever stored on the registry entry."""
+    """Check whether requirements were ever stored on a registry entry.
+
+    Returns:
+        True if any requirement tag is present.
+    """
     return any(key in tags for key in (_NUM_GPUS_TAG, _RAM_GB_TAG, _VRAM_GB_TAG))
 
 
 def requirements_to_tags(requirements: ModelRequirements) -> dict[str, str]:
-    """Serialise ModelRequirements to registry tags. The inverse of
-    `requirements_from_tags`."""
+    """Serialise requirements to registry tags.
+
+    Returns:
+        The tags.
+    """
     return {
         _NUM_GPUS_TAG: str(requirements.num_gpus),
         _RAM_GB_TAG: str(requirements.ram_gb),
@@ -86,8 +98,11 @@ def required_models_to_tags(models: list[DeploymentConfig]) -> dict[str, str]:
 
 
 def requirements_from_tags(tags: dict[str, str]) -> ModelRequirements:
-    """Deserialise ModelRequirements from a registry entry's tags; a
-    missing tag reads as no requirement."""
+    """Read requirements from a registry entry's tags.
+
+    Returns:
+        The requirements; a missing tag reads as no requirement.
+    """
     return ModelRequirements(
         # float, not int: models saved before GPUs could be shared stored a
         # whole number, which parses as one.
@@ -103,8 +118,11 @@ def requirements_from_tags(tags: dict[str, str]) -> ModelRequirements:
 def load_deploy_metadata(
     family: str, suffix: str, run_name: str
 ) -> tuple[BundleMetadata, ModelRequirements]:
-    """Read the bundle metadata and requirements `save_model` persisted on the
-    registry entry."""
+    """Read what deploying a model needs from its registry entry.
+
+    Returns:
+        Its bundle metadata and requirements.
+    """
     record = state.get("models", family, suffix, run_name)
     if record is None:
         raise ValueError(

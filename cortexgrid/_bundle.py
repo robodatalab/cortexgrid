@@ -1,25 +1,3 @@
-"""Code bundler: the files needed to run a piece of Python on another machine.
-
-`bundle(seed)` describes what is needed to run the module at `seed`: the local
-files it reaches -- following its import graph and each package's __init__
-chain, resolving imports the way the interpreter does -- and the third-party
-distributions those files import. A file is local unless it lives in an installed
-package location (site-packages / dist-packages). An import that resolves into
-one is recorded as the distribution that installed the file, at its installed
-version, and is not followed: installing that distribution brings its own
-dependencies. The standard library is excluded (it ships with the interpreter).
-Bundles of several seeds combine with `BundleDesc.merge`.
-
-`stage(files, dest)` lays a bundle out under `dest` at each file's import path,
-so `dest` on sys.path (e.g. a Ray working_dir) makes every module importable.
-`digest(files)` hashes that layout, so bundles that stage identically compare
-equal wherever their files live.
-
-`BundleDesc.pip_requirements(worker_provides())` pins the third-party
-distributions the Ray worker image does not already have, for a Ray `pip`
-runtime_env to install on the worker.
-"""
-
 from __future__ import annotations
 
 import ast
@@ -56,8 +34,14 @@ class BundleDesc:
     def pip_requirements(
         self, provided: frozenset[ThirdPartyDependencyName]
     ) -> list[str]:
-        """The third-party distributions, pinned (`name==version`) and sorted,
-        minus the `provided` ones."""
+        """Pin the bundle's third-party distributions, leaving out the provided ones.
+
+        Args:
+            provided: Canonical names of the distributions already installed.
+
+        Returns:
+            `name==version` requirements, sorted.
+        """
         return sorted(
             f"{name}=={version}"
             for name, version in self.tp_deps.items()
@@ -66,17 +50,15 @@ class BundleDesc:
 
 
 class UnownedDependencyError(LookupError):
-    """An import resolved into an installed package location, but no installed
-    distribution owns the file, so it can be neither shipped nor installed."""
+    pass
 
 
 def bundle(seed: Path) -> BundleDesc:
-    """What is needed to run the module at `seed`: its local files, each at its
-    real path, and the third-party distributions they import, keyed by
-    canonical name, each at its installed version.
+    """Collect what running the module at `seed` needs.
 
-    Raises UnownedDependencyError for an import that resolves into an installed
-    package location no distribution owns."""
+    Returns:
+        Its local files and the installed third-party distributions they import.
+    """
     seed = seed.resolve()
     files: set[Path] = set()
     tp_deps: dict[ThirdPartyDependencyName, ThirdPartyDependencyVersion] = {}
@@ -102,10 +84,7 @@ def bundle(seed: Path) -> BundleDesc:
 
 
 def stage(files: set[Path], dest: Path) -> None:
-    """Copy `files` under `dest`, each at its import path (relative to the
-    sys.path entry it lives under), so `dest` on sys.path imports them all.
-    `dest` is created even when `files` is empty (e.g. code that lives entirely
-    in installed distributions)."""
+    """Copy files under `dest` at their import paths, importable from `dest`."""
     dest.mkdir(parents=True, exist_ok=True)
     for file in files:
         target = dest / _import_path(file)
@@ -114,9 +93,11 @@ def stage(files: set[Path], dest: Path) -> None:
 
 
 def digest(files: set[Path]) -> str:
-    """SHA-256 of `files` as `stage` lays them out: each file's import path and
-    contents, in import-path order. Files that stage identically digest
-    identically, wherever they live on disk."""
+    """Hash files as `stage` lays them out.
+
+    Returns:
+        A SHA-256 hex digest, equal for files that stage identically.
+    """
     sha = hashlib.sha256()
     for path, file in sorted((_import_path(file).as_posix(), file) for file in files):
         content = file.read_bytes()
@@ -159,19 +140,22 @@ _WORKER_BAKED = (
 
 @functools.lru_cache(maxsize=1)
 def worker_provides() -> frozenset[ThirdPartyDependencyName]:
-    """Every distribution the Ray worker image already provides:
-    `distribution_closure(_WORKER_BAKED)`."""
+    """List the distributions the Ray worker image already has.
+
+    Returns:
+        Their canonical names, with everything they depend on.
+    """
     return distribution_closure(_WORKER_BAKED)
 
 
 def distribution_closure(
     requirements: Iterable[str],
 ) -> frozenset[ThirdPartyDependencyName]:
-    """Canonical names of the distributions `requirements` name plus everything
-    they depend on, transitively, as this environment's installed metadata
-    declares it -- extras followed where requested, environment markers
-    evaluated here. A requirement not installed here contributes only its own
-    name: its dependencies are unknown."""
+    """Expand requirements to every distribution they depend on, as installed here.
+
+    Returns:
+        Canonical names; a requirement not installed here contributes only itself.
+    """
     names: set[ThirdPartyDependencyName] = set()
     seen: set[tuple[str, frozenset[str]]] = set()
     queue = [Requirement(spec) for spec in requirements]
@@ -198,9 +182,6 @@ def distribution_closure(
 
 
 def _owning_distribution(file: Path) -> importlib.metadata.Distribution:
-    """The installed distribution whose file list (RECORD) contains `file`.
-    Rebuilds the index once on a miss, in case something was installed since it
-    was built."""
     path = tuple(sys.path)
     dist = _distribution_index(path).get(file)
     if dist is None:
@@ -220,10 +201,6 @@ def _owning_distribution(file: Path) -> importlib.metadata.Distribution:
 def _distribution_index(
     path: tuple[str, ...],
 ) -> dict[Path, importlib.metadata.Distribution]:
-    """Every file installed by a distribution found on `path` (sys.path, which
-    the cache is keyed on), mapped to that distribution. Each distribution's
-    root is resolved once; its files are joined onto it lexically, which keeps
-    this fast for environments with tens of thousands of files."""
     index: dict[Path, importlib.metadata.Distribution] = {}
     for dist in importlib.metadata.distributions(path=list(path)):
         root = Path(dist.locate_file("")).resolve()
@@ -233,14 +210,10 @@ def _distribution_index(
 
 
 def _is_local(file: Path) -> bool:
-    """True unless `file` lives in an installed-package location."""
     return not any(part in ("site-packages", "dist-packages") for part in file.parts)
 
 
 def _module_file(name: str) -> Path | None:
-    """The file the interpreter would load for import `name`; None for the
-    standard library, builtins, namespace packages, and names that are not
-    modules (e.g. a function in `from pkg import function`)."""
     if name.split(".")[0] in sys.stdlib_module_names:
         return None
     spec = _find_spec(name)
@@ -250,13 +223,6 @@ def _module_file(name: str) -> Path | None:
 
 
 def _find_spec(name: str) -> importlib.machinery.ModuleSpec | None:
-    """The spec the import system would find for `name`, without importing any
-    of its parent packages (importlib.util.find_spec imports them).
-
-    Mirrors the import system's own lookup: each meta path finder is asked for
-    `name`, with the parent's submodule_search_locations as the import path for
-    a submodule. https://docs.python.org/3.11/reference/import.html#the-meta-path
-    """
     parent, _, child = name.rpartition(".")
     path: list[str] | None = None
     if parent:
@@ -279,11 +245,6 @@ def _find_spec(name: str) -> importlib.machinery.ModuleSpec | None:
 
 
 def _namespace_portions(child: str, path: list[str]) -> list[str]:
-    """The directories that make `child` a namespace package under `path`: each
-    `<entry>/<child>` directory, provided no entry holds `child` as a module or
-    regular package. Empty if `child` is not a namespace package.
-    https://peps.python.org/pep-0420/#specification
-    """
     suffixes = importlib.machinery.all_suffixes()
     portions: list[str] = []
     for entry in map(Path, path):
@@ -300,8 +261,6 @@ def _namespace_portions(child: str, path: list[str]) -> list[str]:
 
 
 def _imports(file: Path) -> Iterator[str]:
-    """Absolute module names imported by a .py file, relative imports resolved
-    against the file's own package."""
     package = _package(file)
     for node in ast.walk(ast.parse(file.read_text())):
         if isinstance(node, ast.Import):
@@ -324,7 +283,6 @@ def _imports(file: Path) -> Iterator[str]:
 
 
 def _init_chain(file: Path) -> Iterator[Path]:
-    """The package __init__.py files above `file`, up to its sys.path root."""
     directory = file.parent
     while (directory / "__init__.py").exists():
         yield (directory / "__init__.py").resolve()
@@ -332,7 +290,6 @@ def _init_chain(file: Path) -> Iterator[Path]:
 
 
 def _package(file: Path) -> str:
-    """Dotted name of the package `file` lives in ('' at the sys.path root)."""
     parts: list[str] = []
     directory = file.parent
     while (directory / "__init__.py").exists():
@@ -342,13 +299,10 @@ def _package(file: Path) -> str:
 
 
 def _import_path(file: Path) -> Path:
-    """`file` relative to the sys.path entry it is imported from."""
     return file.relative_to(_sys_path_root(file))
 
 
 def _sys_path_root(file: Path) -> Path:
-    """The sys.path entry `file` is imported from: its first ancestor directory
-    without an __init__.py."""
     directory = file.parent
     while (directory / "__init__.py").exists():
         directory = directory.parent

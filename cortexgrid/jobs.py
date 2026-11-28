@@ -1,5 +1,3 @@
-"""Submit tasks to the cortexgrid control plane."""
-
 from __future__ import annotations
 
 import cloudpickle  # type: ignore
@@ -33,30 +31,15 @@ TERMINAL_JOB_STATES = (JobStatus.FINISHED, JobStatus.FAILED, JobStatus.STOPPED)
 
 
 class JobFailed(RuntimeError):
-    """A job did not produce a return value: its function raised, or the job
-    ended in a terminal state before the function ever returned. Carries the
-    remote traceback when there is one."""
+    pass
 
 
 class JobResultUnavailable(RuntimeError):
-    """The job's function returned, but its value cannot be handed back here:
-    it did not survive cloudpickle on the cluster, cannot be unpickled by this
-    process, or was never recorded."""
+    pass
 
 
 @dataclass
 class LifecycleEvent:
-    """A single observed state on a given attempt of a job.
-
-    ``start`` and ``end`` are ISO 8601 timestamps. ``end`` is ``None``
-    while the state is still current; it is set when a subsequent
-    observation shows the (attempt, state) pair has changed.
-    ``ray_job_id`` is the Ray submission id observed at record time and
-    is ``None`` for the pre-submission PENDING entry of a given attempt.
-    ``error`` carries a worker-submission exception message and is
-    attached to the event that was current when the worker failed.
-    """
-
     attempt: int
     state: str
     start: str
@@ -67,14 +50,6 @@ class LifecycleEvent:
 
 @dataclass
 class JobLifecycle:
-    """Static identity and latches for a job.
-
-    JobLifecycle is the source of truth for *job identity* and for a
-    handful of fields that are either immutable or can only change once
-    over the lifetime of a job. Live execution status is never stored
-    here — it is derived on demand from Ray by :func:`get_ray_job_status`.
-    """
-
     experiment_name: str
     run_id: str
     job_id: str
@@ -126,10 +101,7 @@ class JobLifecycle:
         return str(extract_dir / "project_code_root")
 
     def save_to_mlflow(self) -> None:
-        """Record the lifecycle with the jobs control plane; the name dates from
-        when lifecycles were MLflow artifacts. Over an existing record only
-        `history` and the `stop_requested` latch are written, and the latch is
-        never cleared, so a stop requested concurrently is not lost."""
+        """Record the lifecycle with the jobs control plane."""
         log.info(
             "Saving lifecycle for job %s (stop_requested=%s)",
             self.job_id,
@@ -223,11 +195,6 @@ class Payload(BaseModel):
 
 
 def _try_dumps(obj: Any) -> tuple[bytes | None, str | None]:
-    """cloudpickle ``obj``, or report why it could not be pickled.
-
-    Returns ``(blob, None)`` on success and ``(None, reason)`` on failure.
-    Nothing a job produces is allowed to turn into a job failure, so every
-    pickling error is captured rather than raised."""
     try:
         return cloudpickle.dumps(obj), None
     except Exception as exc:
@@ -236,15 +203,6 @@ def _try_dumps(obj: Any) -> tuple[bytes | None, str | None]:
 
 @dataclass
 class JobResult:
-    """What a job's function returned or raised, recorded by the driver.
-
-    Recorded with the jobs control plane, beside the job's payload manifest
-    and lifecycle. The value and the exception are pickled separately from
-    the envelope so an object that cannot be pickled costs only its own
-    field: a job whose return value does not survive cloudpickle still
-    finishes, and the reason is still readable here.
-    """
-
     experiment_name: str
     run_id: str
     job_id: str
@@ -296,13 +254,10 @@ class JobResult:
         return result
 
     def unwrap(self) -> Any:
-        """Return the value the job's function returned, or raise what it raised.
+        """Return what the job's function returned, or raise what it raised.
 
-        A failed job raises the original exception, rebuilt from its pickle, so
-        a blocking caller sees what a local call would have raised; the remote
-        traceback rides along as the chained ``JobFailed`` cause. When the
-        exception itself did not survive pickling, ``JobFailed`` is raised
-        instead.
+        Returns:
+            The function's return value.
         """
         if not self.ok:
             failure = JobFailed(f"job {self.job_id} failed:\n{self.traceback}")
@@ -324,7 +279,6 @@ class JobResult:
             ) from exc
 
     def _unpickled_exception(self) -> BaseException | None:
-        """The remote exception object, or None when it cannot be rebuilt here."""
         if self.exception_pickle is None:
             return None
         try:
@@ -338,12 +292,6 @@ class JobResult:
 def _missing_result(
     lifecycle: JobLifecycle, ray_job_id: str | None, status: JobStatus
 ) -> Exception:
-    """The error for a job that reached ``status`` leaving no result behind.
-
-    Two ways in: the job's function never ran (the driver died, or the control
-    plane could not hand the job to Ray), or it ran and the upload of its
-    result failed. Either way the detail lives in the Ray logs, and a
-    submission error lives on the lifecycle."""
     error = next((e.error for e in reversed(lifecycle.history) if e.error), None)
     detail = f": {error}" if error else f" (ray job {ray_job_id}; check its logs)"
     if status == JobStatus.FINISHED:
@@ -357,16 +305,13 @@ def _missing_result(
 
 
 def wait_for_job_result(run_id: str, job_id: str, timeout: float | None = None) -> Any:
-    """Block until the job reaches a terminal Ray state, then return what its
-    function returned — or raise what it raised, as a local call would.
+    """Wait for a job to finish and return what its function returned.
 
-    Raises ``ValueError`` for a job submitted with ``retry=True``: retries are
-    unbounded by design, so a blocking wait would sit through however many
-    resubmissions the control plane makes. Raises ``TimeoutError`` once a
-    finite ``timeout`` elapses (``timeout=0`` polls once and gives up);
-    ``timeout=None`` has no deadline. Raises ``JobFailed`` if the job never
-    got as far as returning, and ``JobResultUnavailable`` if it returned a
-    value that cannot be handed back here.
+    Args:
+        timeout: Seconds to wait, or None to wait without a limit.
+
+    Returns:
+        The function's return value.
     """
     deadline = None if timeout is None else time.monotonic() + timeout
     while True:
@@ -395,31 +340,37 @@ def wait_for_job_result(run_id: str, job_id: str, timeout: float | None = None) 
 
 @dataclass(frozen=True)
 class JobFuture:
-    """A handle on a submitted job: its identity, its live status, and its result.
-
-    ``schedule_remote_job`` returns one as soon as the job request is recorded.
-    Nothing here blocks until :meth:`result` is called.
-    """
-
     experiment_name: str
     run_id: str
     job_id: str
 
     def status(self) -> JobStatus:
-        """The job's live status, derived from Ray. ``PENDING`` covers both
-        'the control plane has not picked it up yet' and 'queued in Ray'."""
+        """Read the job's status from Ray.
+
+        Returns:
+            ``PENDING`` until the control plane hands the job to Ray, then
+            ``RUNNING`` until it finishes, fails or is stopped.
+        """
         lifecycle = JobLifecycle.load_from_mlflow(self.run_id, self.job_id)
         return get_ray_job_status(lifecycle.get_ray_job_id())
 
     def done(self) -> bool:
-        """True once Ray reports the job finished, failed or stopped."""
+        """Check whether the job is over.
+
+        Returns:
+            True once Ray reports it finished, failed or stopped.
+        """
         return self.status() in TERMINAL_JOB_STATES
 
     def result(self, timeout: float | None = None) -> Any:
-        """Block until the job finishes and return its function's value.
+        """Wait for the job to finish and return what its function returned.
 
-        Raises exactly what :func:`wait_for_job_result` raises — including the
-        job's own exception, so a blocking call reads like a local one."""
+        Args:
+            timeout: Seconds to wait, or None to wait without a limit.
+
+        Returns:
+            The function's return value.
+        """
         return wait_for_job_result(self.run_id, self.job_id, timeout)
 
 
@@ -433,7 +384,14 @@ def schedule_remote_job(
     retry: bool = False,
     **kwargs: Any,
 ) -> JobFuture:
-    """Submit a function to the control plane. Returns a handle on the job."""
+    """Record a job request for the control plane to run on Ray.
+
+    Args:
+        retry: Resubmit the job every time it fails, until it is stopped.
+
+    Returns:
+        A handle on the job.
+    """
     job_id = Haikunator().haikunate(token_length=2, token_chars="0123456789")
     entry_file = Path(inspect.getfile(fn)).resolve()
     driver_file = Path(__file__).with_name("_ray_job_driver.py")
@@ -472,7 +430,11 @@ def schedule_remote_job(
 
 
 def list_experiment_run_jobs(run_id: str) -> list[JobLifecycle]:
-    """Return all jobs and their lifecycle states for this experiment+run."""
+    """List a run's jobs.
+
+    Returns:
+        Their lifecycles.
+    """
     return [
         JobLifecycle.from_dict(record)
         for record in state.get("runs", run_id, "jobs") or []
@@ -480,21 +442,14 @@ def list_experiment_run_jobs(run_id: str) -> list[JobLifecycle]:
 
 
 def list_open_jobs() -> list[JobLifecycle]:
-    """Every job, across all runs, the control plane still has to act on: all
-    but those whose last observed state is terminal with no retry to follow.
-    A poll cycle costs what the live jobs cost, not the whole history."""
+    """List the jobs, across all runs, that the control plane still has to act on.
+
+    Returns:
+        Their lifecycles: every job but those terminal with no retry to follow.
+    """
     return [JobLifecycle.from_dict(record) for record in state.get("jobs", "open")]
 
 
 def stop_experiment_run_jobs(run_id: str) -> None:
-    """Request all jobs in the run to stop by flipping the stop_requested latch.
-
-    This function never touches Ray. The control plane observes the
-    latch on its next poll and calls `ray.stop_job` for any job that
-    has reached Ray. For jobs that have not yet been submitted, the
-    latch short-circuits the submission path in the worker.
-
-    Idempotent: the latch only ever sets, and the flag has no effect on
-    jobs that Ray already reports as terminal.
-    """
+    """Request every job of a run to stop."""
     state.post("runs", run_id, "stop")

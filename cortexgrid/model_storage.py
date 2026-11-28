@@ -1,32 +1,3 @@
-"""Model registry kept by the jobs control plane; weights stored directly in S3.
-
-One registry entry (a `models` row) per (family, suffix, run_name):
-    family, suffix,
-    run_name            -> the entry's key, and tags["family"], ["suffix"],
-                           ["run_name"]   (denormalized)
-    weights blob path   -> source =
-                           "s3://<bucket>/models/<run_name>/<family>/<suffix>/weights/"
-                           (NO_WEIGHTS for a model registered without any)
-    run linkage         -> run_id  (unset for imported models)
-    requirements        -> tags["num_gpus"], ["ram_gb"], ["vram_gb"], ["models"]
-                           (models: JSON list)
-    config              -> tags["config"]  (JSON object)
-
-Three ways in: `save_model` registers a fresh copy under the calling run's
-run_name every time it runs (fine-tuned output); `import_model` registers a
-model produced elsewhere once, under the fixed run_name IMPORTED, and after
-that only re-bundles the serve-app when its code changed; `register_model`
-registers a model that stages no weights at all - a serve-app that forwards to
-a hosted API holds none - under that same fixed key. All three write the same
-layout, so every (family, suffix, run_name) consumer - deploy_model, the
-dashboard - handles them alike; only `load_model` parts them, having nothing to
-hand back for a model registered without weights.
-
-storage.py is pure: it takes run_id/run_name as explicit args and never reads
-the active Experiment singleton. The facade that fills those in lives in
-cortexgrid/__init__.py.
-"""
-
 from __future__ import annotations
 
 import fcntl
@@ -126,18 +97,15 @@ class SavedModel:
 
     @property
     def has_weights(self) -> bool:
-        """Whether this model staged weights of its own. False for one
-        registered with `register_model`, whose serve-app holds no bytes to
-        store; `load_model` on it raises."""
+        """Check whether the model has weights of its own.
+
+        Returns:
+            False for a model registered with `register_model`.
+        """
         return self.data_blob_path != NO_WEIGHTS
 
 
 def _phase_for(version: Any) -> str:
-    """Registry lifecycle phase of a version, expiring stale uploads to "broken".
-
-    Reads the lifecycle tag, but an upload that has stayed "uploading" longer
-    than _UPLOAD_DEADLINE (measured from creation_timestamp, i.e. the upload
-    start) is reported as "broken" instead."""
     phase = version.tags.get(_LIFECYCLE_TAG, _PHASE_READY)
     if phase != _PHASE_UPLOADING:
         return phase
@@ -150,11 +118,6 @@ def _phase_for(version: Any) -> str:
 
 
 def _config_to_tag(config: dict[str, str]) -> str:
-    """Serialise a config mapping to its registry tag value.
-
-    Keys and values are strings: they round-trip through a tag, and the model
-    card edits them as text. A caller with a number or a flag spells it as a
-    string and the serve-app parses it back."""
     for key, value in config.items():
         if not isinstance(key, str) or not isinstance(value, str):
             raise ValueError(
@@ -166,8 +129,6 @@ def _config_to_tag(config: dict[str, str]) -> str:
 
 
 def _config_from_tags(tags: dict[str, str]) -> dict[str, str]:
-    """Deserialise a config mapping from a registry entry's tags; a
-    missing tag reads as no config."""
     return json.loads(tags.get(_CONFIG_TAG, "{}"))
 
 
@@ -198,8 +159,6 @@ def _dir_size_bytes(local_dir: str | Path) -> int:
 
 @dataclass
 class _ModelVersion:
-    """A registry entry as the control plane returns it."""
-
     tags: dict[str, str]
     source: str
     run_id: str | None
@@ -212,7 +171,6 @@ def _get_version(family: str, suffix: str, run_name: str) -> _ModelVersion | Non
 
 
 def _set_tags(family: str, suffix: str, run_name: str, tags: dict[str, str]) -> bool:
-    """Merge `tags` into the entry's. False if there is no such entry."""
     return state.patch("models", family, suffix, run_name, "tags", body=tags)
 
 
@@ -257,31 +215,19 @@ def save_model(
     requirements: ModelRequirements | None = None,
     config: dict[str, str] | None = None,
 ) -> SavedModel:
-    """Upload a weights directory to S3 and register it paired with the
-    serve-app that fronts it.
+    """Upload a weights directory and register it with the serve-app that fronts it.
 
-    Meant for weights the calling run produced (e.g. a fine-tune): every run
-    saves its own copy under its own run_name, so running the same code twice
-    yields two models. For weights produced elsewhere, use `import_model`.
+    Args:
+        weights_dir: Directory of weights, stored as-is.
+        serve_app: The `serve.ingress` class that serves the model.
+        run_id: The run the model is saved under.
+        run_name: That run's name, which keys the model.
+        requirements: What one replica needs; None stores no requirement.
+        config: Settings the serve-app reads with `model_config`; None stores none.
 
-    cortexgrid stores the weights as an opaque directory: it never inspects,
-    serializes, or reconstructs their contents, so the on-disk format
-    (HuggingFace `save_pretrained`, `torch.save`, ONNX, anything) is entirely
-    the caller's concern. That directory boundary is the open-closed extension
-    point - new model kinds need no change here.
-
-    `serve_app` is the `cortexgrid.serve.ingress` class that will front these
-    weights.
-    Its code is bundled and its import path, bundle URL, and pip list are
-    stored as tags on the registry entry so `deploy_model` can bind it later
-    without the caller holding the class object.
-
-    `requirements` is the hardware one replica needs; None stores none, which
-    reads as no requirement. Change it later with `set_model_requirements`.
-
-    `config` is whatever else the serve-app needs to know about this model,
-    as a string mapping it reads with `model_config` at construction; None
-    stores none. Change it later with `set_model_config`."""
+    Returns:
+        The registered model.
+    """
     return _upload_model(
         weights_dir,
         serve_app,
@@ -302,28 +248,18 @@ def import_model(
     requirements: ModelRequirements | None = None,
     config: dict[str, str] | None = None,
 ) -> SavedModel:
-    """Register a model produced elsewhere (e.g. a pretrained base model) under
-    the fixed key (family, suffix, IMPORTED), once.
+    """Register weights produced elsewhere under `(family, suffix, IMPORTED)`, once.
 
-    `source` is the weights directory, or a callable returning it; the callable
-    runs only when the upload actually happens, so an expensive download can be
-    skipped on every run after the first. It runs after the version is
-    registered as "uploading", so a concurrent import sees this one in flight
-    while it downloads.
+    Args:
+        source: The weights directory, or a function returning it, called only when the
+            weights still have to be uploaded.
+        serve_app: The `serve.ingress` class that serves the model.
+        requirements: What one replica needs; stored only if the model has none yet.
+        config: Settings for `model_config`; stored only if the model has none yet.
 
-    If a version is already registered under the key:
-      - "ready": returns it without calling `source`. If `serve_app`'s code no
-        longer matches the stored bundle, it is re-bundled first and the
-        weights are kept (see `_refresh_bundle`). `requirements` and `config`
-        are stored only if the version has none yet, so values changed since
-        with `set_model_requirements` / `set_model_config` are kept; the
-        required models in `requirements` replace the stored ones regardless.
-        To replace the weights, `delete_model` it first.
-      - "uploading": raises RuntimeError - another process is importing it.
-      - "upload_failed" / "broken": deleted and imported again.
-
-    The entry is linked to no run, so deleting a run leaves it in place. Deploy it like any saved model:
-    `deploy_model(family, suffix, IMPORTED)`."""
+    Returns:
+        The registered model, re-bundled if `serve_app`'s code changed.
+    """
     return _register_imported(
         source, serve_app, family, suffix, requirements, config
     )
@@ -336,23 +272,16 @@ def register_model(
     requirements: ModelRequirements | None = None,
     config: dict[str, str] | None = None,
 ) -> SavedModel:
-    """Register a model that stages no weights under the fixed key
-    (family, suffix, IMPORTED), once.
+    """Register a model with no weights under `(family, suffix, IMPORTED)`, once.
 
-    For a model whose bytes are not ours to hold: a serve-app that forwards
-    requests to a hosted API, or one that reaches for the weights itself at
-    startup. There is nothing to upload, so only `serve_app`'s bundle is
-    stored and the version's source reads NO_WEIGHTS - `load_model` on such a
-    model raises, and `SavedModel.has_weights` is False. What it needs instead
-    of weights - which model a provider should be asked for, the name of the
-    secret holding the key - belongs in `config`, which the serve-app reads
-    with `model_config` at construction.
+    Args:
+        serve_app: The `serve.ingress` class that serves the model.
+        requirements: What one replica needs; stored only if the model has none yet.
+        config: Settings for `model_config`; stored only if the model has none yet.
 
-    Registration is otherwise `import_model`'s, down to the phase an already
-    registered version leaves it in ("ready" is reused and its bundle
-    refreshed, "uploading" raises, "upload_failed"/"broken" is replaced), so
-    the entry is indistinguishable from an imported one to `deploy_model`,
-    `list_models` and the dashboard."""
+    Returns:
+        The registered model, re-bundled if `serve_app`'s code changed.
+    """
     return _register_imported(
         None, serve_app, family, suffix, requirements, config
     )
@@ -366,10 +295,6 @@ def _register_imported(
     requirements: ModelRequirements | None,
     config: dict[str, str] | None,
 ) -> SavedModel:
-    """Register `weights` under (family, suffix, IMPORTED) unless a version is
-    already there - the once-only registration `import_model` and
-    `register_model` share; `weights` is None for the model that stages
-    none."""
     existing = model_registry_status(family, suffix, IMPORTED)
     if existing is not None:
         if existing.phase == _PHASE_READY:
@@ -393,13 +318,6 @@ def _register_imported(
 
 
 def _refresh_bundle(serve_app: type, family: str, suffix: str) -> None:
-    """Re-bundle an imported model's serve-app when its fingerprint differs
-    from the bundle stored on the version, leaving the weights in place.
-
-    The new bundle is uploaded next to the old one and the entry's tags are
-    pointed at it, so the next `deploy_model` runs the new code. An app that is
-    already running keeps the code it started with until it is deployed again;
-    the old bundle stays in storage so that app can still restart."""
     version = _get_version(family, suffix, IMPORTED)
     serve_bundle = build_bundle(serve_app)
     if metadata_from_tags(version.tags).fingerprint == serve_bundle.fingerprint:
@@ -411,9 +329,6 @@ def _refresh_bundle(serve_app: type, family: str, suffix: str) -> None:
 def _set_missing_requirements(
     family: str, suffix: str, requirements: ModelRequirements
 ) -> ModelRequirements:
-    """Store `requirements` on an imported model whose version has none yet;
-    its required models are stored either way, since only code declares them.
-    Returns the requirements the version holds afterwards."""
     version = _get_version(family, suffix, IMPORTED)
     if has_requirement_tags(version.tags):
         _set_tags(family, suffix, IMPORTED, required_models_to_tags(requirements.models))
@@ -425,8 +340,6 @@ def _set_missing_requirements(
 def _set_missing_config(
     family: str, suffix: str, config: dict[str, str]
 ) -> dict[str, str]:
-    """Store `config` on an imported model whose version has none yet. Returns
-    the config the version holds afterwards."""
     version = _get_version(family, suffix, IMPORTED)
     if _CONFIG_TAG in version.tags:
         return _config_from_tags(version.tags)
@@ -444,13 +357,6 @@ def _upload_model(
     requirements: ModelRequirements | None,
     config: dict[str, str] | None,
 ) -> SavedModel:
-    """Register an entry in "uploading", resolve `weights` to a directory
-    (calling it when it is a callable), upload the weights and the serve-app
-    bundle, and flip it to "ready" (or "upload_failed").
-
-    `weights` is None for a model that stages none: its source reads
-    NO_WEIGHTS and the bundle is the only thing uploaded. The phases are the
-    same either way, so one registration path covers both."""
     prefix = f"models/{run_name}/{family}/{suffix}"
     source = (
         NO_WEIGHTS
@@ -508,16 +414,11 @@ def _upload_model(
 
 
 def load_model(family: str, suffix: str, run_name: str) -> Path:
-    """Download a saved model's weights to a local directory and return its Path.
+    """Download a model's weights.
 
-    cortexgrid moves an opaque directory of bytes and never interprets its
-    contents; the serve-app reconstructs the model from it however it likes
-    (`from_pretrained`, `torch.load`, ...). The returned directory persists
-    after this call - the caller (typically a serve-app loading weights at
-    startup) owns its lifetime.
-
-    Raises ValueError for a model registered with `register_model`: it stages
-    no weights, so there is none to hand back."""
+    Returns:
+        A local directory holding them, which the caller owns.
+    """
     version = _get_version(family, suffix, run_name)
     if version is None or not version.source:
         raise ValueError(f"No model {family}/{suffix}/{run_name}")
@@ -532,23 +433,22 @@ def load_model(family: str, suffix: str, run_name: str) -> Path:
 
 
 def list_models() -> list[SavedModel]:
-    """Return SavedModel records for every entry in the registry, including
-    entries still uploading or whose upload failed (see `SavedModel.phase`)."""
+    """List every registry entry, whatever its phase.
+
+    Returns:
+        One `SavedModel` per entry.
+    """
     return [_to_saved_model(_ModelVersion(**record)) for record in state.get("models")]
 
 
 def model_registry_status(
     family: str, suffix: str, run_name: str
 ) -> SavedModel | None:
-    """Report the registry lifecycle of one model, or None if it was never
-    registered (no upload ever started).
+    """Read a model's registry entry.
 
-    The registry lifecycle is owned here: it begins when `save_model` creates
-    the entry (`phase="uploading"`), becomes `"ready"` once the weights
-    and serve bundle finish uploading, `"upload_failed"` if the upload errored,
-    or `"broken"` if an upload has stayed in progress past _UPLOAD_DEADLINE
-    (the writer is presumed dead). Serving is a separate lifecycle; see
-    `cortexgrid.model_serving.model_serving_status`.
+    Returns:
+        Its `SavedModel`, whose `phase` is `uploading`, `ready`, `upload_failed` or
+            `broken`; None if it was never registered.
     """
     version = _get_version(family, suffix, run_name)
     return _to_saved_model(version) if version is not None else None
@@ -557,27 +457,17 @@ def model_registry_status(
 def set_model_requirements(
     family: str, suffix: str, run_name: str, requirements: ModelRequirements
 ) -> None:
-    """Replace the hardware requirements stored on a model. Takes effect on
-    its next `deploy_model`; a replica already running keeps its placement.
-    Raises ValueError if the model was never registered."""
+    """Replace a model's hardware requirements, from its next deploy on."""
     if not _set_tags(family, suffix, run_name, requirements_to_tags(requirements)):
         raise ValueError(f"No model {family}/{suffix}/{run_name}")
 
 
 def model_config(deployment: DeploymentKey) -> dict[str, str]:
-    """The config a deployment's replicas run with: the mapping stored on the
-    model, with the deployment's own config (from `deploy_model`) laid over it.
+    """Read the config a deployment's replicas run with.
 
-    Meant for the serve-app to call in `__init__` with the `DeploymentKey` it
-    was constructed with: the settings that are not the weights - a provider's
-    model id, an endpoint, the name of a secret to read - travel with the
-    registry entry instead of the bundled code, so changing one is an edit on
-    the model card rather than a re-save, and how one deployment serves the
-    model (e.g. with thinking on or off) travels with that deployment.
-
-    Read at construction, so a replica keeps the values it started with until
-    it is deployed again. Raises ValueError if the model was never registered
-    or the deployment does not exist."""
+    Returns:
+        The model's config, with the deployment's own laid over it.
+    """
     family, suffix, run_name = deployment.family, deployment.suffix, deployment.run_name
     version = _get_version(family, suffix, run_name)
     if version is None:
@@ -588,23 +478,20 @@ def model_config(deployment: DeploymentKey) -> dict[str, str]:
 def set_model_config(
     family: str, suffix: str, run_name: str, config: dict[str, str]
 ) -> None:
-    """Replace the config mapping stored on a model - the whole mapping, so a
-    key left out of `config` is gone. Takes effect on its next `deploy_model`;
-    a replica already running keeps the values it read at construction.
-    Raises ValueError if the model was never registered."""
+    """Replace a model's whole config, from its next deploy on."""
     if not _set_tags(family, suffix, run_name, {_CONFIG_TAG: _config_to_tag(config)}):
         raise ValueError(f"No model {family}/{suffix}/{run_name}")
 
 
 def delete_model(family: str, suffix: str, run_name: str) -> None:
-    """Delete the registry entry, its weights blob, and its serve bundle."""
+    """Delete a model's registry entry, weights and serve bundles."""
     state.delete("models", family, suffix, run_name)
     s3_util.delete_prefix(f"models/{run_name}/{family}/{suffix}/")
     s3_util.delete_prefix(f"serve-bundles/{run_name}/{family}__{suffix}")
 
 
 def delete_models_for_run(run_id: str) -> None:
-    """Delete every registry entry produced by a run, plus its blobs and serve bundles."""
+    """Delete every model a run saved, with its weights and serve bundles."""
     run_name = state.get("runs", run_id)["run_name"]
     state.delete("models", params={"run_id": run_id})
     s3_util.delete_prefix(f"models/{run_name}/")

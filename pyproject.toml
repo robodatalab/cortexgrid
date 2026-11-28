@@ -1,8 +1,8 @@
 [project]
 name = "cortexgrid"
-version = "0.3.21"
+version = "0.3.22"
 description = "Connect your ML code to the RoboLab compute cluster — Ray, MLflow, and S3"
-readme = "docs/cortexgrid/README.md"
+readme = "docs/cortexgrid.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 requires-python = ">=3.11,<3.12"
@@ -35,7 +35,7 @@ dependencies = [
 [project.urls]
 Homepage = "https://github.com/robodatalab/cortexgrid"
 Repository = "https://github.com/robodatalab/cortexgrid"
-Documentation = "https://github.com/robodatalab/cortexgrid/blob/main/docs/cortexgrid/README.md"
+Documentation = "https://github.com/robodatalab/cortexgrid/blob/main/docs/cortexgrid.md"
 
 [build-system]
 requires = ["hatchling"]

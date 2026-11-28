@@ -14,7 +14,7 @@ RUN --mount=type=bind,source=uv.lock,target=uv.lock \
 
 COPY pyproject.toml ./
 # pyproject.toml's readme and license-files; `uv sync` builds the project and needs both.
-COPY docs/cortexgrid/README.md ./docs/cortexgrid/README.md
+COPY docs/cortexgrid.md ./docs/cortexgrid.md
 COPY LICENSE ./
 COPY cortexgrid/ ./cortexgrid/
 COPY tests/__init__.py ./tests/

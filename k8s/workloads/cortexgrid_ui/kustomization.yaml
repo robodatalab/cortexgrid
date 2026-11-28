@@ -8,5 +8,5 @@ helmCharts:
     namespace: cortexgrid
     valuesInline:
       images:
-        backend: ghcr.io/robodatalab/cortexgrid-ui-backend:21502584ac9b92f9b1de5dee7b2fa056036b0b16
+        backend: ghcr.io/robodatalab/cortexgrid-ui-backend:d1dbec29349289f19c0a9f258f9c07309c74e94e
         frontend: ghcr.io/robodatalab/cortexgrid-ui-frontend:795e3da3bf010a212090fcded211b3aed2068927

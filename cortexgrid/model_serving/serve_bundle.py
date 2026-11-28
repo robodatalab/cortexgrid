@@ -21,8 +21,6 @@ _BUNDLE_FILE_NAME = re.compile(r"(?P<fingerprint>[0-9a-f]{64})\.zip")
 
 @dataclass
 class BundleMetadata:
-    """What `bundle_class` produces and `deploy_model` needs to PUT the app."""
-
     bundle_url: str
     class_import_path: str
     # pinned third-party requirements the replica pip-installs (the bundle's
@@ -35,9 +33,6 @@ class BundleMetadata:
 
 @dataclass
 class ServeBundle:
-    """A serve-app's bundle, resolved locally but not uploaded yet: what
-    `build_bundle` finds and `upload_bundle` ships."""
-
     files: set[Path]
     class_import_path: str
     pip_requirements: list[str]
@@ -48,15 +43,11 @@ class ServeBundle:
 
 
 def build_bundle(cls: type) -> ServeBundle:
-    """Resolve the serve-app class's code (and the serve entrypoint) into a
-    bundle, without uploading it.
+    """Bundle a serve-app class's code without uploading it.
 
-    Raises ValueError for a class wrapped by `ray.serve.ingress`: that wrapper
-    is a subclass Ray defines in its own module, and on older Ray (e.g. 2.9) it
-    reports that module as its own, so the class's source and import path would
-    resolve to Ray instead of the serve-app. `cortexgrid.serve.ingress` leaves
-    the class unwrapped. Raises ValueError, too, for a class with no `client`
-    factory, which every `Deployment` of it makes its client with."""
+    Returns:
+        The bundle's files, import path, pip requirements and fingerprint.
+    """
     if any(klass.__module__.startswith("ray.serve") for klass in cls.__mro__):
         raise ValueError(
             f"{cls.__name__} is wrapped by ray.serve.ingress; decorate it with "
@@ -89,12 +80,11 @@ def build_bundle(cls: type) -> ServeBundle:
 def bundle_class(
     cls: type, family: str, suffix: str, run_name: str
 ) -> BundleMetadata:
-    """Bundle the serve-app class's code (and the serve entrypoint), zip it, and
-    upload to MinIO: `build_bundle` followed by `upload_bundle`.
+    """Bundle a serve-app class's code and upload it.
 
-    Returns the metadata `deploy_model` needs later; callers (typically
-    `save_model`) persist it on the registry entry so the deploy step can run
-    without holding the class object."""
+    Returns:
+        The metadata deploying the model needs.
+    """
     return upload_bundle(build_bundle(cls), family, suffix, run_name)
 
 
@@ -103,9 +93,9 @@ def upload_bundle(
 ) -> BundleMetadata:
     """Zip a built bundle and upload it under its fingerprint.
 
-    The fingerprint is part of the URL because Ray keeps a remote working_dir
-    it has downloaded and reuses it for the same URL: new code at an old URL
-    would never reach a replica."""
+    Returns:
+        The metadata deploying the model needs.
+    """
     with tempfile.TemporaryDirectory() as tmp:
         code_root = Path(tmp) / "code"
         stage(serve_bundle.files, code_root)

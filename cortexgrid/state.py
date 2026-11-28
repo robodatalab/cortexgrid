@@ -1,13 +1,3 @@
-"""Client for cortexgrid's own records, which the jobs control plane keeps in
-Postgres: experiments and runs (mapped onto their MLflow counterparts), jobs
-with their manifests, results and checkpoints, the model registry, and the
-models deployed on Ray Serve.
-
-One HTTP call per read or write over one keep-alive session, so a lookup
-costs one round trip to the control plane. Path segments are quoted here, so
-callers pass them as they are. The routes are served by
-jobs_control_plane/api.py."""
-
 from __future__ import annotations
 
 from typing import Any
@@ -29,7 +19,14 @@ def _url(segments: tuple[str, ...]) -> str:
 
 
 def get(*segments: str, params: dict[str, str] | None = None) -> Any:
-    """The JSON record at the path, or None when there is none."""
+    """Read a record from the jobs control plane.
+
+    Args:
+        segments: The record's path, one segment per argument.
+
+    Returns:
+        The JSON record, or None when there is none.
+    """
     response = _session.get(_url(segments), params=params, timeout=_TIMEOUT_S)
     if response.status_code == 404:
         return None
@@ -38,7 +35,14 @@ def get(*segments: str, params: dict[str, str] | None = None) -> Any:
 
 
 def get_bytes(*segments: str) -> bytes | None:
-    """The binary record at the path, or None when there is none."""
+    """Read a binary record from the jobs control plane.
+
+    Args:
+        segments: The record's path, one segment per argument.
+
+    Returns:
+        Its bytes, or None when there is none.
+    """
     response = _session.get(_url(segments), timeout=_TIMEOUT_S)
     if response.status_code == 404:
         return None
@@ -47,7 +51,14 @@ def get_bytes(*segments: str) -> bytes | None:
 
 
 def put(*segments: str, body: Any, params: dict[str, str] | None = None) -> Any:
-    """Write the record at the path; returns what the control plane answers."""
+    """Write a record to the jobs control plane.
+
+    Args:
+        segments: The record's path, one segment per argument.
+
+    Returns:
+        The record as the control plane stored it.
+    """
     response = _session.put(
         _url(segments), json=body, params=params, timeout=_TIMEOUT_S
     )
@@ -65,7 +76,14 @@ def put_bytes(*segments: str, body: bytes) -> None:
 
 
 def patch(*segments: str, body: Any, params: dict[str, str] | None = None) -> bool:
-    """Merge `body` into the record at the path. False when there is none."""
+    """Merge `body` into a record of the jobs control plane.
+
+    Args:
+        segments: The record's path, one segment per argument.
+
+    Returns:
+        False when there is no such record.
+    """
     response = _session.patch(
         _url(segments), json=body, params=params, timeout=_TIMEOUT_S
     )
@@ -80,5 +98,9 @@ def post(*segments: str) -> None:
 
 
 def delete(*segments: str, params: dict[str, str] | None = None) -> None:
-    """Idempotent: a record already gone is not an error."""
+    """Delete a record of the jobs control plane; a missing one is not an error.
+
+    Args:
+        segments: The record's path, one segment per argument.
+    """
     _session.delete(_url(segments), params=params, timeout=_TIMEOUT_S).raise_for_status()

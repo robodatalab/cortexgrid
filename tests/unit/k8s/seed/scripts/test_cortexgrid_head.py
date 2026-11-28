@@ -80,14 +80,14 @@ class TestSecretsServer(unittest.TestCase):
 
     def test_set_get_list_delete_roundtrip(self) -> None:
         pem = "-----BEGIN KEY-----\nabc\n-----END KEY-----"
-        secrets.set_secret("GH_APP_PRIVATE_KEY", pem)
+        secrets.set_secret("MULTI_LINE_KEY", pem)
         secrets.set_secret("it-1234-roundtrip", "hello")
-        self.assertEqual(secrets.get_secret("GH_APP_PRIVATE_KEY"), pem)
+        self.assertEqual(secrets.get_secret("MULTI_LINE_KEY"), pem)
         self.assertEqual(
-            secrets.list_secrets(), ["GH_APP_PRIVATE_KEY", "it-1234-roundtrip"]
+            secrets.list_secrets(), ["MULTI_LINE_KEY", "it-1234-roundtrip"]
         )
         secrets.delete_secret("it-1234-roundtrip")
-        self.assertEqual(secrets.list_secrets(), ["GH_APP_PRIVATE_KEY"])
+        self.assertEqual(secrets.list_secrets(), ["MULTI_LINE_KEY"])
 
     def test_set_overwrites(self) -> None:
         secrets.set_secret("KEY", "old")

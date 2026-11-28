@@ -1,24 +1,3 @@
-"""Durable checkpointing for cortexgrid jobs.
-
-Save arbitrary state (primitives, torch tensors, state_dicts) to S3, with a
-manifest recorded by the jobs control plane, and resume from the latest
-checkpoint on retry.
-
-Usage (save)::
-
-    with cortexgrid.checkpoint() as ckpt:
-        ckpt.epoch = epoch
-        ckpt.global_step = step
-        ckpt.save_training_state(model, optimizer, scheduler)
-
-Usage (resume)::
-
-    ckpt = cortexgrid.resume()
-    if ckpt:
-        ckpt.restore_training_state(model, optimizer, scheduler)
-        start_epoch = ckpt.epoch + 1
-"""
-
 from __future__ import annotations
 
 import logging
@@ -36,22 +15,6 @@ _CORTEXGRID_JOB_ID: str | None = None
 
 
 class Checkpoint:
-    """Attribute-based checkpoint persisted to S3.
-
-    Assign any cloudpickle-compatible value to an attribute and it will be
-    saved when the context manager exits::
-
-        with cortexgrid.checkpoint() as ckpt:
-            ckpt.epoch = 5
-            ckpt.model_state = model.state_dict()
-
-    Read values back after calling ``cortexgrid.resume()``::
-
-        ckpt = cortexgrid.resume()
-        if ckpt:
-            model.load_state_dict(ckpt.model_state)
-    """
-
     _INTERNAL = frozenset(("_prefix", "_data"))
 
     def __init__(self, prefix: str, *, _data: dict[str, Any] | None = None) -> None:
@@ -85,7 +48,7 @@ class Checkpoint:
         optimizer: Any,
         scheduler: Any | None = None,
     ) -> None:
-        """Save model, optimizer, and optionally scheduler state_dicts."""
+        """Store the state dicts of a model, its optimizer and optional scheduler."""
         self._data["_model_state"] = model.state_dict()
         self._data["_optimizer_state"] = optimizer.state_dict()
         if scheduler is not None:
@@ -97,7 +60,7 @@ class Checkpoint:
         optimizer: Any,
         scheduler: Any | None = None,
     ) -> None:
-        """Load state_dicts back into existing model/optimizer/scheduler."""
+        """Load stored state dicts into a model, optimizer and optional scheduler."""
         model.load_state_dict(self._data["_model_state"])
         optimizer.load_state_dict(self._data["_optimizer_state"])
         if scheduler is not None and "_scheduler_state" in self._data:
@@ -111,7 +74,6 @@ class Checkpoint:
             self._persist()
 
     def _persist(self) -> None:
-        """Upload attr blobs to MinIO; record the manifest with the control plane."""
         exp = Experiment.get_instance()
         tmpdir = Path(tempfile.mkdtemp())
 
@@ -130,7 +92,6 @@ class Checkpoint:
 
     @classmethod
     def _load(cls, prefix: str) -> Checkpoint | None:
-        """Read the manifest from the control plane; download attr blobs from MinIO."""
         exp = Experiment.get_instance()
         # An unreachable control plane raises rather than reading as "no
         # checkpoint", which would restart a retried job from scratch.
@@ -161,7 +122,11 @@ def set_cortexgrid_job_id(job_id: str) -> None:
 
 
 def get_cortexgrid_job_id() -> str | None:
-    """Return the current job ID, or None if not running inside a job."""
+    """Read the id of the job this process runs.
+
+    Returns:
+        The job id, or None outside a job.
+    """
     global _CORTEXGRID_JOB_ID
     return _CORTEXGRID_JOB_ID
 
@@ -172,33 +137,21 @@ def _checkpoint_prefix() -> str:
 
 
 def checkpoint() -> Checkpoint:
-    """Create a checkpoint for the current job. Use as a context manager.
+    """Start a checkpoint that is saved when its ``with`` block exits without an error.
 
-    Returns a no-op checkpoint if not running inside a cortexgrid job,
-    so callers don't need to guard with ``if`` checks.
-
-    Example::
-
-        with cortexgrid.checkpoint() as ckpt:
-            ckpt.epoch = epoch
-            ckpt.save_training_state(model, optimizer, scheduler)
+    Returns:
+        The current job's checkpoint; outside a job, the run's shared ``global`` one.
     """
     prefix = _checkpoint_prefix()
     return Checkpoint(prefix)
 
 
 def resume() -> Checkpoint | None:
-    """Load the latest checkpoint for the current job, or None.
+    """Load the last saved checkpoint.
 
-    Returns None if not running inside a cortexgrid job or if no
-    checkpoint exists.
-
-    Example::
-
-        ckpt = cortexgrid.resume()
-        if ckpt:
-            ckpt.restore_training_state(model, optimizer, scheduler)
-            start_epoch = ckpt.epoch + 1
+    Returns:
+        The current job's checkpoint (outside a job, the run's shared ``global``
+        one), or None when none was saved.
     """
     prefix = _checkpoint_prefix()
     return Checkpoint._load(prefix)

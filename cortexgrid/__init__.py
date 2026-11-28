@@ -1,31 +1,3 @@
-"""cortexgrid — connect your code to the RoboLab compute cluster.
-
-import cortexgrid
-
-# Fire-and-forget training on the DGX; returns a handle immediately.
-# The jobs control plane picks up the submission and dispatches it to Ray.
-training = cortexgrid.remote(my_train, config, num_gpus=1, retry=True)
-print(f"Submitted: {training.job_id} ({training.status().value})")
-
-# Or block on the function's return value, as if it had run locally.
-# The job's own exception is what a failed job raises here.
-job = cortexgrid.remote(score, batch, num_gpus=1)
-loss = job.result(timeout=600)
-
-# In another process, the job id is enough
-loss = cortexgrid.get_job_result(job_id)
-
-# Inside the training function — checkpoint after each epoch
-with cortexgrid.checkpoint() as ckpt:
-    ckpt.epoch = epoch
-    ckpt.save_training_state(model, optimizer, scheduler)
-
-# On resume — load checkpoint if it exists
-ckpt = cortexgrid.resume()
-if ckpt:
-    ckpt.restore_training_state(model, optimizer, scheduler)
-"""
-
 from __future__ import annotations
 
 from pathlib import Path
@@ -127,10 +99,14 @@ def remote(
     retry: bool = False,
     **kwargs: Any,
 ) -> JobFuture:
-    """Submit a function to the control plane. Returns a handle on the job.
+    """Submit `fn(*args, **kwargs)` to run on the cluster, without waiting for it.
 
-    The call does not block: the returned `JobFuture` carries the job id and
-    offers `status()`, `done()` and `result()`. Only `result()` waits."""
+    Args:
+        retry: Resubmit the job every time it fails, until it is stopped.
+
+    Returns:
+        A handle on the job.
+    """
     experiment = Experiment.get_instance()
     return schedule_remote_job(
         experiment.experiment_name,
@@ -145,12 +121,14 @@ def remote(
 
 
 def get_job_result(job_id: str, timeout: float | None = None) -> Any:
-    """Block until the job finishes, then return what its function returned.
+    """Wait for a job of the active run and return what its function returned.
 
-    For a job of the current Experiment's run, known only by its id — the
-    handle `remote` returned may live in another process. Raises whatever the
-    job's function raised, so the call reads like a local one; see
-    `wait_for_job_result` for the other errors and for `timeout`."""
+    Args:
+        timeout: Seconds to wait, or None to wait without a limit.
+
+    Returns:
+        The function's return value.
+    """
     experiment = Experiment.get_instance()
     return wait_for_job_result(experiment.run_id, job_id, timeout)
 
@@ -163,14 +141,17 @@ def save_model(
     requirements: ModelRequirements | None = None,
     config: dict[str, str] | None = None,
 ) -> SavedModel:
-    """Persist a weights directory under the current Experiment's run, paired
-    with the serve-app class that will front it at deploy time, the hardware
-    one replica of it needs, and any `config` the serve-app reads with
-    `model_config`.
+    """Save weights the active run produced, with the serve-app that fronts them.
 
-    Every run saves a new copy under its own run_name - meant for weights the
-    run produced (e.g. a fine-tune). For a model produced elsewhere that should
-    be uploaded once and reused across runs, use `import_model`."""
+    Args:
+        weights_dir: Directory of weights, stored as-is.
+        serve_app: The `serve.ingress` class that serves the model.
+        requirements: What one replica needs; None stores no requirement.
+        config: Settings the serve-app reads with `model_config`; None stores none.
+
+    Returns:
+        The registered model, under the active run's name.
+    """
     experiment = Experiment.get_instance()
     _register_required_models(requirements)
     return _save_model_storage(
@@ -193,13 +174,18 @@ def import_model(
     requirements: ModelRequirements | None = None,
     config: dict[str, str] | None = None,
 ) -> SavedModel:
-    """Register a model produced elsewhere once, reuse it on every later call,
-    and record on the current Experiment's run which imported model it used.
+    """Register weights produced elsewhere once, and record the active run uses them.
 
-    The model belongs to no run (see `cortexgrid.model_storage.import_model`),
-    so the run keeps the link instead: the run's record notes the model's
-    `created_at` under (family, suffix), whether this call uploaded the model
-    or reused it."""
+    Args:
+        source: The weights directory, or a function returning it, called only when the
+            weights still have to be uploaded.
+        serve_app: The `serve.ingress` class that serves the model.
+        requirements: What one replica needs; None stores no requirement.
+        config: Settings the serve-app reads with `model_config`; None stores none.
+
+    Returns:
+        The registered model, under the run name `IMPORTED`.
+    """
     experiment = Experiment.get_instance()
     _register_required_models(requirements)
     model = _import_model_storage(
@@ -216,14 +202,16 @@ def register_model(
     requirements: ModelRequirements | None = None,
     config: dict[str, str] | None = None,
 ) -> SavedModel:
-    """Register a model with no weights of its own once - a serve-app that
-    forwards to a hosted API stages nothing - reuse it on every later call, and
-    record on the current Experiment's run which one it used.
+    """Register a model with no weights once, and record that the active run uses it.
 
-    `import_model` without the import: everything it needs beyond its code goes
-    in `config`, which the serve-app reads with `model_config` at construction
-    (see `cortexgrid.model_storage.register_model`). The model belongs to no
-    run, so the run keeps the link the same way."""
+    Args:
+        serve_app: The `serve.ingress` class that serves the model.
+        requirements: What one replica needs; None stores no requirement.
+        config: Settings the serve-app reads with `model_config`; None stores none.
+
+    Returns:
+        The registered model, under the run name `IMPORTED`.
+    """
     experiment = Experiment.get_instance()
     _register_required_models(requirements)
     model = _register_model_storage(
@@ -268,7 +256,6 @@ def _register_required_models(requirements: ModelRequirements | None) -> None:
 def _record_imported_model(
     run_id: str, family: str, suffix: str, model: SavedModel
 ) -> None:
-    """Note on the run's record which imported model it used."""
     state.put(
         "runs",
         run_id,
