@@ -1,10 +1,3 @@
-"""Talk to the Ray cluster's dashboard: job submission + Serve applications.
-
-Job submission goes through ray's `JobSubmissionClient`. Serve applications use
-the dashboard's declarative `/api/serve/applications/` REST endpoint directly -
-there's no public Python client for it that doesn't drag in `ray.init`, and the
-REST surface is tiny."""
-
 from __future__ import annotations
 
 from enum import Enum
@@ -32,7 +25,11 @@ _ray_job_submission_client: JobSubmissionClient | None = None
 
 
 def get_ray_job_submission_client() -> JobSubmissionClient:
-    """Return a cached JobSubmissionClient. Each constructor call does a version-check RTT, so we share one."""
+    """Get the process's shared Ray job submission client.
+
+    Returns:
+        The client.
+    """
     global _ray_job_submission_client
     if _ray_job_submission_client is None:
         _ray_job_submission_client = JobSubmissionClient(get_ray_job_server_uri())
@@ -50,7 +47,11 @@ def get_ray_job_id_for_cortexgrid_job(
 
 
 def get_ray_status(ray_job_id: str | None) -> str | None:
-    """Return the current status of a previously submitted ray job."""
+    """Read a submission's status from Ray.
+
+    Returns:
+        Ray's status name, or None when `ray_job_id` is None.
+    """
     if ray_job_id is None:
         return None
 
@@ -59,11 +60,15 @@ def get_ray_status(ray_job_id: str | None) -> str | None:
 
 
 def get_ray_job_status(ray_job_id: str | None) -> JobStatus:
-    """Derive a job's observable status from a live Ray query.
+    """Read a job's status from Ray.
 
-    Returns ``PENDING`` only when ``ray_job_id is None``: the job has not
-    been handed to Ray yet. A submission Ray itself reports as ``PENDING``
-    (accepted, not started) reads as ``RUNNING``.
+    Args:
+        ray_job_id: The job's Ray submission id, or None if it was not submitted yet.
+
+    Returns:
+        ``PENDING`` when ``ray_job_id`` is None; otherwise ``FINISHED``, ``FAILED``
+        or ``STOPPED`` as Ray reports, and ``RUNNING`` for anything else,
+        including a submission Ray has not started.
     """
     ray_status = get_ray_status(ray_job_id)
     if ray_job_id is None:
@@ -78,7 +83,11 @@ def get_ray_job_status(ray_job_id: str | None) -> JobStatus:
 
 
 def get_ray_logs(ray_job_id: str | None) -> str | None:
-    """Return the stdout/stderr of a previously submitted ray job."""
+    """Read a submission's output from Ray.
+
+    Returns:
+        Its stdout and stderr, or None when `ray_job_id` is None.
+    """
     if ray_job_id is None:
         return None
 
@@ -87,7 +96,11 @@ def get_ray_logs(ray_job_id: str | None) -> str | None:
 
 
 def get_ray_job_url(ray_job_id: str | None) -> str | None:
-    """Build the browser-facing URL to view a job in the Ray dashboard."""
+    """Build the Ray dashboard URL of a submission.
+
+    Returns:
+        The URL, or None when `ray_job_id` is None.
+    """
     if ray_job_id is None:
         return None
 
@@ -96,13 +109,17 @@ def get_ray_job_url(ray_job_id: str | None) -> str | None:
 
 
 def stop_ray_job(ray_job_id: str) -> None:
-    """Stop a running ray job."""
+    """Stop a Ray submission."""
     client = get_ray_job_submission_client()
     client.stop_job(ray_job_id)
 
 
 def list_ray_jobs_with_submission_id() -> list[str]:
-    """List all ray jobs, the ones that received submission id."""
+    """List Ray's submissions.
+
+    Returns:
+        The ids of those that have one.
+    """
     client = get_ray_job_submission_client()
     return [
         job.submission_id for job in client.list_jobs() if job.submission_id is not None
@@ -110,7 +127,14 @@ def list_ray_jobs_with_submission_id() -> list[str]:
 
 
 def ray_submission_id(run_id: str, job_id: str, attempt: int | None) -> str:
-    """Deterministic Ray submission id derived from a job's identity."""
+    """Build a job's Ray submission id.
+
+    Args:
+        attempt: The attempt number, or None for the prefix all attempts share.
+
+    Returns:
+        `{run_id}-{job_id}-{attempt}`, or `{run_id}-{job_id}` without an attempt.
+    """
     return (
         f"{run_id}-{job_id}-{attempt}" if attempt is not None else f"{run_id}-{job_id}"
     )
@@ -132,12 +156,7 @@ def submit_ray_job(
     num_gpus: int = 0,
     num_cpus: int = 1,
 ) -> None:
-    """Submit a job to Ray with a caller-supplied deterministic submission_id.
-
-    Raises whatever the Ray SDK raises on a duplicate submission_id; the
-    control plane relies on that exception to short-circuit re-submission
-    on retry paths.
-    """
+    """Submit a job to Ray under the given submission id."""
     client = get_ray_job_submission_client()
     client.submit_job(
         submission_id=submission_id,
@@ -149,10 +168,10 @@ def submit_ray_job(
 
 
 def get_serve_details() -> dict[str, Any]:
-    """GET the Serve controller's view of currently-running applications.
+    """Read the Serve controller's view of its applications.
 
-    Returns the full ServeInstanceDetails JSON; callers project the parts they
-    care about. Raises for any non-2xx response (HTTPError carries the body).
+    Returns:
+        Ray's `ServeInstanceDetails` JSON.
     """
     response = requests.get(get_ray_serve_applications_uri(), timeout=30)
     response.raise_for_status()
@@ -160,11 +179,11 @@ def get_serve_details() -> dict[str, Any]:
 
 
 def get_ray_nodes() -> list[dict[str, Any]]:
-    """GET the state API's view of the cluster's nodes.
+    """Read the cluster's nodes from Ray's state API.
 
-    One dict per node, carrying at least `node_id`, `node_ip`, `state`,
-    `labels` and `resources_total`. Raises for any non-2xx response
-    (HTTPError carries the body).
+    Returns:
+        One dict per node, with at least `node_id`, `node_ip`, `state`, `labels` and
+            `resources_total`.
     """
     response = requests.get(get_ray_nodes_uri(), timeout=30)
     response.raise_for_status()
@@ -172,12 +191,10 @@ def get_ray_nodes() -> list[dict[str, Any]]:
 
 
 def put_serve_applications(applications: list[dict[str, Any]]) -> None:
-    """PUT the full desired set of Serve applications.
+    """Replace the whole set of Serve applications.
 
-    The endpoint is declarative: any application not in `applications` is
-    deleted, any new application is created, any updated application is
-    rolled. Callers that want to mutate one app should GET first, splice,
-    and PUT the result.
+    Args:
+        applications: Every app that should exist; any app left out is deleted.
     """
     response = requests.put(
         get_ray_serve_applications_uri(),

@@ -35,8 +35,6 @@ _PHASE_BY_SERVE_STATUS = {
 
 
 def _serve_phase(raw_status: str) -> str:
-    """Map a Ray Serve app status to the normalized serving phase, defaulting to
-    "deploying" for an app that exists but has no recognized status yet."""
     return _PHASE_BY_SERVE_STATUS.get(raw_status, "deploying")
 
 
@@ -55,25 +53,6 @@ def deployment_config(key: DeploymentKey) -> dict[str, str]:
 
 @dataclass
 class ServingStatus:
-    """Serving lifecycle of one model, owned by the Ray Serve controller.
-
-    This is the serving half of a model's life. The registry half (uploading /
-    ready in the registry) is a separate lifecycle reported by
-    `cortexgrid.model_storage.model_registry_status`.
-
-    `phase` is one of:
-      - "not_deployed"  no Serve app: never deployed, or already undeployed
-      - "not_started"   controller accepted the app but has not started it yet
-                        (NOT_STARTED)
-      - "deploying"     replicas starting; the replica pulls the weights and
-                        builds the model on the worker (DEPLOYING)
-      - "running"       serving traffic (RUNNING)
-      - "paused"        scaled to zero replicas by the model scheduler
-      - "unhealthy"     Serve app reports UNHEALTHY
-      - "failed"        Serve app DEPLOY_FAILED
-      - "deleting"      Serve app being torn down (DELETING)
-    """
-
     key: DeploymentKey
     phase: str
     message: str
@@ -81,16 +60,10 @@ class ServingStatus:
 
 
 def model_serving_status(key: DeploymentKey) -> ServingStatus:
-    """Report the serving lifecycle phase of a model from its deployment
-    record, as the control plane last observed it on the Ray Serve controller.
+    """Read a deployment's serving phase, as the control plane last observed it.
 
-    The serving lifecycle begins when `deploy_model` schedules the app and ends
-    when `undeploy_model` tears it down; outside that window the phase is
-    "not_deployed". While an app exists the phase reflects the controller's
-    status ("deploying" while the replica pulls weights and builds the model on
-    the worker, then "running"). See `ServingStatus` for the full vocabulary.
-    The registry lifecycle is reported separately by
-    `cortexgrid.model_storage.model_registry_status`.
+    Returns:
+        Its `ServingStatus`; `not_deployed` when no app exists.
     """
     record = get_deployment_record(key)
     if record is None or record["phase"] == PHASE_NOT_DEPLOYED:
@@ -105,13 +78,6 @@ def model_serving_status(key: DeploymentKey) -> ServingStatus:
 
 @dataclass
 class ReplicaPlacement:
-    """Where one replica of a model's Serve app ended up.
-
-    `node_ip` is the address of the Ray worker running it, which on the
-    cluster is the ray-worker pod's IP - the dashboard joins on it to name the
-    machine and report its health. It is None for a replica the controller has
-    accepted but not yet placed."""
-
     replica_id: str
     state: str
     node_id: str | None
@@ -119,13 +85,10 @@ class ReplicaPlacement:
 
 
 def model_replica_placements(key: DeploymentKey) -> list[ReplicaPlacement]:
-    """Report which worker each of a model's replicas is running on.
+    """Read where a deployment's replicas run, as the control plane last observed it.
 
-    This is what the requirements and the size-class preferences actually
-    resolved to: `deploy_model` asks for the smallest GPU that fits, and this
-    is the card it got. Read from the deployment record, as the control plane
-    last observed it. Empty when no app exists, and while an app is
-    `deploying` it fills in as replicas are placed.
+    Returns:
+        One `ReplicaPlacement` per replica; empty when no app exists.
     """
     record = get_deployment_record(key)
     if record is None:
@@ -134,7 +97,6 @@ def model_replica_placements(key: DeploymentKey) -> list[ReplicaPlacement]:
 
 
 def _placements(app: dict[str, Any]) -> list[ReplicaPlacement]:
-    """Where the Serve controller reports each replica of an app running."""
     return [
         ReplicaPlacement(
             replica_id=str(replica.get("replica_id", "")),
@@ -148,9 +110,14 @@ def _placements(app: dict[str, Any]) -> list[ReplicaPlacement]:
 
 
 def observed(app: dict[str, Any] | None) -> dict[str, Any]:
-    """What the Serve controller reports for one app, in the fields a
-    deployment record keeps; an app that does not exist reads as
-    "not_deployed"."""
+    """Project what the Serve controller reports for an app onto a deployment record.
+
+    Args:
+        app: The app's entry in the Serve details, or None if it does not exist.
+
+    Returns:
+        Its phase, message and replicas; `not_deployed` for a missing app.
+    """
     if app is None:
         return {"phase": PHASE_NOT_DEPLOYED, "message": "", "replicas": []}
     raw = str(app.get("status", ""))
@@ -185,10 +152,7 @@ def _has_running_replica(deployments: list[dict[str, Any]]) -> bool:
 
 
 def observe_deployments() -> None:
-    """Bring every deployment record up to date with one read of the Serve
-    controller: its phase, message, and where its replicas run. The jobs
-    control plane calls this on every poll cycle; only records whose
-    observation changed are written."""
+    """Update every deployment record from one read of the Serve controller."""
     applications = get_serve_details().get("applications", {})
     for record in list_deployment_records():
         key = key_of_record(record)
@@ -204,11 +168,6 @@ def observe_deployments() -> None:
 
 @dataclass
 class ServingMessage:
-    """One message the Ray Serve controller reports for a model's app. `source`
-    is "application" for the app-level message (e.g. the app failed to build)
-    or a deployment name for that deployment's message (e.g. its replicas
-    failed to start); `status` is the raw Ray Serve status of that source."""
-
     source: str
     status: str
     message: str
@@ -220,9 +179,11 @@ _ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;]*m")
 
 
 def model_serving_messages(key: DeploymentKey) -> list[ServingMessage]:
-    """Return the non-empty controller messages for a model's Serve app: the
-    app-level message first, then each deployment's. Empty when no app exists.
-    This is where Ray explains a DEPLOY_FAILED or UNHEALTHY app."""
+    """Read the Serve controller's messages for a deployment's app, live.
+
+    Returns:
+        The app's message, then each Ray deployment's; empty when no app exists.
+    """
     app = get_serve_details().get("applications", {}).get(app_name(key))
     if app is None:
         return []

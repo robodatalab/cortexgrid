@@ -9,14 +9,6 @@ from cortexgrid.ray_util import get_ray_nodes
 
 @dataclass
 class ModelRequirements:
-    """Hardware one replica of a model needs to be served, in GiB. Persisted as
-    tags on the registry entry next to the bundle metadata, so it is read without
-    touching the weights or importing the serve-app class.
-
-    Zero means no requirement: a model with no requirements is served on any
-    node, CPU-only included. Models saved before requirements existed carry
-    no tags and read as the defaults."""
-
     # Fractional, so several models can share one card: 0.25 puts four
     # replicas on a GPU. Ray does not isolate them - they all see the same
     # device - so what keeps them from overcommitting its memory is `vram_gb`,
@@ -55,11 +47,10 @@ _VRAM_LABEL = "vram_mib"
 
 
 def vram_tiers() -> list[int]:
-    """The distinct GPU sizes in the cluster, in MiB, smallest first.
+    """List the cluster's distinct GPU sizes.
 
-    One entry per size class, not per node: two 12 GiB workers are one tier.
-    Nodes that are not ALIVE, and nodes with no `vram_mib` label (CPU workers,
-    the head), contribute none - so a cluster with no GPUs reports no tiers.
+    Returns:
+        The sizes in MiB of the alive GPU nodes, one per size, smallest first.
     """
     tiers = set()
     for node in get_ray_nodes():
@@ -75,22 +66,6 @@ def vram_tiers() -> list[int]:
 
 
 def _placement_preferences(needed_mib: int, tiers: list[int]) -> list[dict[str, Any]]:
-    """The size classes a replica needing `needed_mib` should be offered, best
-    first: every tier large enough, smallest first, then a catch-all for any
-    tier that is not too small.
-
-    The catch-all is what keeps this from going stale. It excludes the sizes
-    known to be too small rather than naming the ones that fit, so a larger
-    GPU joining the cluster after this deploy is still placeable without a
-    redeploy. It is dropped when no known tier is too small, since there is
-    then nothing left for it to say.
-
-    Excluding rather than naming also matches a node carrying no `vram_mib`
-    label at all. That is harmless: a model reaching here has VRAM to reserve,
-    so it also requests `num_gpus` and `_VRAM_RESOURCE`, neither of which a
-    CPU-only node has. The resource request, not the selector, is what keeps
-    a GPU model off a CPU node.
-    """
     # Sorted here rather than trusted from the caller: the whole contract is
     # "smallest first", and it must not rest on how the tiers arrived.
     ordered = sorted(tiers)
@@ -105,24 +80,6 @@ def _placement_preferences(needed_mib: int, tiers: list[int]) -> list[dict[str, 
 def _placement_options(
     requirements: ModelRequirements, tiers: list[int]
 ) -> dict[str, Any]:
-    """Ask Ray for the smallest GPU that fits, falling back to larger ones.
-
-    `label_selector` names the smallest size class the model fits on, and
-    `fallback_strategy` the larger ones in order, so Ray reaches for a bigger
-    card only once every smaller one is out of VRAM. That a fallback fires on
-    exhaustion, and not merely on a size class being absent, is what makes
-    this "smallest that is free" rather than "smallest that exists"; checked
-    against Ray 2.58, which is the floor this package pins for it.
-
-    These only order the candidates. The reservation is still the `vram_mib`
-    resource, so two replicas can no more share a card's memory than before,
-    and a selector matching nothing leaves the replica pending exactly as an
-    unsatisfiable resource request does.
-
-    A model with no VRAM requirement gets no selector at all, so it stays
-    placeable on a CPU-only node - and so does every model when the cluster
-    reports no GPU sizes, which is the pre-label behaviour.
-    """
     if requirements.vram_gb <= 0 or not tiers:
         return {}
     preferences = _placement_preferences(
@@ -138,10 +95,15 @@ def _placement_options(
 def ray_actor_options(
     requirements: ModelRequirements, tiers: list[int]
 ) -> dict[str, Any]:
-    """Translate ModelRequirements into a replica's Ray actor resource requests.
-    Ray places the replica only on a node with that much free and reserves it
-    there; a zero requirement requests nothing. `tiers` are the cluster's GPU
-    size classes, which decide which node Ray prefers among those that fit."""
+    """Translate a model's requirements into a replica's Ray actor options.
+
+    Args:
+        tiers: The cluster's GPU sizes in MiB, which decide the fitting node Ray
+            prefers.
+
+    Returns:
+        Resource requests and placement preferences for `ray_actor_options`.
+    """
     options: dict[str, Any] = {"num_gpus": requirements.num_gpus}
     if requirements.ram_gb > 0:
         options["memory"] = int(requirements.ram_gb * _GIB)

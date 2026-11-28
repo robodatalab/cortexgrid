@@ -1,9 +1,3 @@
-"""MLflow wrappers.
-
-Thin layer that configures MLflow tracking URI and S3 credentials,
-then exposes convenience functions for common operations.
-"""
-
 from __future__ import annotations
 
 import time
@@ -18,7 +12,7 @@ from mlflow.tracking import MlflowClient
 
 
 def log_metric(key: str, value: float, step: int | None = None) -> None:
-    """Log a metric to the current active MLflow run."""
+    """Log a metric to the active run."""
     experiment = Experiment.get_instance()
 
     client = get_mlflow_client()
@@ -26,7 +20,7 @@ def log_metric(key: str, value: float, step: int | None = None) -> None:
 
 
 def log_metrics(metrics: dict[str, float], step: int | None = None) -> None:
-    """Log multiple metrics to the current active MLflow run."""
+    """Log several metrics to the active run."""
     experiment = Experiment.get_instance()
 
     client = get_mlflow_client()
@@ -39,7 +33,7 @@ def log_metrics(metrics: dict[str, float], step: int | None = None) -> None:
 
 
 def log_params(params: dict[str, Any]) -> None:
-    """Log parameters to the current active MLflow run."""
+    """Log parameters to the active run."""
     experiment = Experiment.get_instance()
 
     client = get_mlflow_client()
@@ -48,7 +42,11 @@ def log_params(params: dict[str, Any]) -> None:
 
 
 def log_artifact(local_path: str, artifact_path: str | None = None) -> None:
-    """Log a file as an artifact to the current active MLflow run."""
+    """Log a file as an artifact of the active run.
+
+    Args:
+        artifact_path: Directory within the run's artifacts; None for their root.
+    """
     experiment = Experiment.get_instance()
 
     client = get_mlflow_client()
@@ -56,12 +54,20 @@ def log_artifact(local_path: str, artifact_path: str | None = None) -> None:
 
 
 def get_mlflow_client() -> MlflowClient:
-    """Return a configured MlflowClient."""
+    """Create an MLflow client for the cluster's tracking server.
+
+    Returns:
+        The client.
+    """
     return MlflowClient(tracking_uri=get_mlflow_tracking_uri())
 
 
 def list_run_metrics(run_id: str) -> list[str]:
-    """Return the metric key names logged for a run."""
+    """List the metrics a run logged.
+
+    Returns:
+        Their keys.
+    """
     client = get_mlflow_client()
     run = client.get_run(run_id)
     return list(run.data.metrics.keys())
@@ -70,11 +76,13 @@ def list_run_metrics(run_id: str) -> list[str]:
 def get_metric_history(
     run_id: str, key: str, max_points: int | None = None
 ) -> list[dict[str, Any]]:
-    """Return the history of a metric as [{step, value, timestamp}, ...].
+    """Read the values a run logged for a metric.
 
-    When `max_points` is given, MLflow samples server-side and returns at
-    most that many points (saves DB work and bytes-on-the-wire). Without
-    `max_points`, the full history is returned.
+    Args:
+        max_points: At most this many values, sampled by MLflow; None for all.
+
+    Returns:
+        `{step, value, timestamp}` dicts.
     """
     if max_points is not None:
         url = (
@@ -98,13 +106,24 @@ def get_metric_history(
 
 
 def list_run_params(run_id: str) -> dict[str, str]:
-    """Return all parameter key/value pairs for a run."""
+    """Read a run's parameters.
+
+    Returns:
+        Their values by key.
+    """
     client = get_mlflow_client()
     run = client.get_run(run_id)
     return dict(run.data.params)
 
 
 def list_run_artifacts(run_id: str, path: str = "") -> list[str]:
-    """Return artifact paths for a run."""
+    """List a run's artifacts.
+
+    Args:
+        path: The directory to list; the root by default.
+
+    Returns:
+        Their paths.
+    """
     client = get_mlflow_client()
     return [a.path for a in client.list_artifacts(run_id, path=path)]

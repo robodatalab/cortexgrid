@@ -32,8 +32,15 @@ def build_application_spec(
     num_replicas: int,
     tiers: list[int],
 ) -> dict[str, Any]:
-    """Assemble a Ray Serve application schema from pre-bundled metadata, the
-    model's requirements, and the cluster's GPU size classes."""
+    """Build the Ray Serve application spec that deploys a model.
+
+    Args:
+        meta: The model's bundle metadata.
+        tiers: The cluster's GPU sizes in MiB, smallest first.
+
+    Returns:
+        The spec, as Ray's applications API takes it.
+    """
     # working_dir carries the serve-app's own source; Ray pip-installs the
     # third-party distributions the image lacks into a per-node cached
     # virtualenv layered on the image. No pip key when there are none, so Ray

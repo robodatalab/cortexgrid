@@ -43,14 +43,6 @@ from cortexgrid.ray_util import get_serve_details, put_serve_applications
 
 
 def _current_application_specs() -> list[dict[str, Any]]:
-    """Reconstruct the most recently PUT applications list from GET output.
-
-    Ray stores the originally-deployed `ServeApplicationSchema` for each app
-    under `applications[<name>].deployed_app_config`, which is what we need to
-    PUT-round-trip. Apps without a `deployed_app_config` (e.g. created via
-    `serve.run` in-cluster) are skipped: we can't faithfully reproduce them
-    from the read-only view.
-    """
     details = get_serve_details()
     specs: list[dict[str, Any]] = []
     for app in details.get("applications", {}).values():
@@ -61,9 +53,7 @@ def _current_application_specs() -> list[dict[str, Any]]:
 
 
 class ModelDeployFailed(RuntimeError):
-    """A model's Serve app cannot reach RUNNING: the controller reported
-    DEPLOY_FAILED, or no app exists for the model. Subclasses RuntimeError, which
-    `deploy_model(wait=True)` raised before this type existed."""
+    pass
 
 
 class ModelNotDeployed(LookupError):
@@ -86,15 +76,10 @@ def _time_left(deadline: float | None) -> float | None:
 
 
 def wait_for_model_serving(key: DeploymentKey, timeout: float | None = None) -> None:
-    """Block until the model's Serve app is RUNNING.
+    """Wait until a deployment's Serve app is running.
 
-    Raises ModelDeployFailed on DEPLOY_FAILED, carrying the controller's message,
-    and as soon as no app exists for the model: never deployed, undeployed, or
-    dropped by a concurrent `deploy_model` (each one GETs the applications list,
-    splices its own app in and PUTs the whole list back, so a later PUT can drop
-    an app an earlier one added). NOT_STARTED, DEPLOYING, UNHEALTHY and DELETING
-    are transient; a DELETING app ends up missing. Exceeding a finite `timeout`
-    raises TimeoutError; with `timeout=None` there is no deadline.
+    Args:
+        timeout: Seconds to wait, or None to wait without a limit.
     """
     _wait_for_application_running(app_name(key), timeout, _deadline(timeout))
 
@@ -102,8 +87,6 @@ def wait_for_model_serving(key: DeploymentKey, timeout: float | None = None) -> 
 def _wait_for_application_running(
     name: str, timeout: float | None, deadline: float | None
 ) -> None:
-    """`wait_for_model_serving` against a deadline already running. `timeout`
-    only labels the TimeoutError."""
     while True:
         app = _application_still_able_to_serve(name)
         status = str(app.get("status", "(missing)"))
@@ -153,10 +136,6 @@ ServeAppT = TypeVar("ServeAppT")
 
 @dataclass
 class Deployment(Generic[ServeAppT]):
-    """A scheduled Ray Serve app fronting a model. `phase` is the normalized
-    serving lifecycle phase (see `ServingStatus`); an app that appears in a
-    listing always exists, so its phase is never "not_deployed"."""
-
     key: DeploymentKey
     config: dict[str, str]
     url: str
@@ -180,8 +159,11 @@ class Deployment(Generic[ServeAppT]):
 
 
 def list_deployed_models() -> list[Deployment[Any]]:
-    """Return a Deployment for every model `deploy_model` put on Ray Serve
-    whose app the control plane last saw existing."""
+    """List the deployments whose apps the control plane last saw on Ray Serve.
+
+    Returns:
+        One `Deployment` per deployment.
+    """
     return [
         deployment_of_record(record)
         for record in list_deployment_records()
@@ -205,14 +187,6 @@ def deployment_of_record(record: DeploymentRecord) -> Deployment[Any]:
 def _clear_failed_application(
     key: DeploymentKey, timeout: float | None, deadline: float | None
 ) -> None:
-    """Remove the model's DEPLOY_FAILED Serve app, and wait until it, or an app
-    already DELETING, is gone.
-
-    Ray resets a failed deployment only when a deploy arrives after the
-    deployment is marked for deletion or its version changes. Re-PUTting an
-    identical spec over a failed app, or PUTting it back before the controller's
-    next tick has processed an undeploy, leaves the failed deployment in place,
-    and the app reports DEPLOY_FAILED again without retrying."""
     name = app_name(key)
     app = get_serve_details().get("applications", {}).get(name)
     if app is None:
@@ -231,20 +205,6 @@ def _clear_failed_application(
 
 
 def _spec_already_deployed(spec: dict[str, Any]) -> bool:
-    """True when this exact spec is already the app's target, so PUTting it
-    again would only disturb the controller.
-
-    Re-PUTting is not a no-op. While an app's build task is in flight its target
-    code version is unset, so Ray cancels that build and starts a new one no
-    matter what the config says - and since every PUT re-sends the whole
-    applications list, it restarts the in-flight builds of the other apps too.
-    Our build task downloads the model bundle and may create a pip virtualenv,
-    so a caller redeploying faster than that could keep it from ever finishing.
-
-    A DEPLOY_FAILED or DELETING app never reaches here: `_clear_failed_application`
-    has already removed it, and an identical PUT over a failed app is exactly the
-    no-op that leaves it failed.
-    """
     app = get_serve_details().get("applications", {}).get(spec["name"])
     return app is not None and app.get("deployed_app_config") == spec
 
@@ -262,15 +222,6 @@ def _record_is_current(
     requirements: ModelRequirements,
     num_replicas: int,
 ) -> bool:
-    """True when the deployment record shows the model live with exactly the
-    spec this deploy would PUT.
-
-    The spec is rebuilt against the GPU tiers the record was deployed with,
-    so the check asks neither Ray's state API nor the Serve controller: a
-    redeploy that changes nothing costs one lookup. A tier added to or gone
-    from the cluster since reaches the spec on the next deploy that changes
-    anything else; until then the placement fallback keeps larger new GPUs
-    usable (see `_placement_preferences`)."""
     if record["phase"] not in _LIVE_PHASES:
         return False
     spec = build_application_spec(key, meta, requirements, num_replicas, record["tiers"])
@@ -310,40 +261,17 @@ def deploy_model(
     config: dict[str, str] | None = None,
     experiment_name: str = "",
 ) -> Deployment[Any]:
-    """Schedule a Ray Serve app for a previously-saved model and return a
-    handle on it. The handle's `client()` is the client the serve-app's own
-    `client` factory makes for its routes; cortexgrid imposes no traffic contract.
+    """Deploy a registered model on Ray Serve, after the models it requires.
 
-    The serve-app class is pulled from the registry entry's tags `save_model`
-    wrote at save time; the caller does not need to hold the class object.
-    Each of the `num_replicas` replicas requests the model's `ModelRequirements`
-    from Ray, so it is placed only on a node that has them free.
+    Args:
+        wait: Block until the app serves.
+        timeout: Seconds the whole call may take, or None for no limit.
+        config: This deployment's own settings; each distinct config is its own
+            deployment.
+        experiment_name: The experiment the deployment is recorded under.
 
-    A DEPLOY_FAILED app left by an earlier attempt is undeployed first, and it,
-    or an app still DELETING, is waited out before the new spec is PUT, so the
-    deploy starts afresh instead of Ray reusing the failed deployment.
-
-    Re-deploying a model that is already live with exactly this spec skips the
-    PUT rather than restating it: see `_spec_already_deployed` for what a
-    redundant PUT costs. When the model's deployment record already shows it
-    live with this spec, the call returns from the record without asking Ray
-    at all (see `_record_is_current`). The call still reports the app's phase,
-    and with `wait=True` still blocks until it is RUNNING.
-
-    `config` holds this deployment's own settings. A model gets one deployment
-    per distinct config, told apart by the `DeploymentKey` on the returned
-    `Deployment`; its replicas read the config, laid over the model's own, with
-    `model_config`.
-
-    Records the deployment - its config, the spec it PUT, where the app is
-    served, and its phase - with the jobs control plane before waiting.
-
-    With `wait=True`, blocks as `wait_for_model_serving` does until the Serve
-    controller reports the app RUNNING. `timeout` (default 300) caps the whole
-    call, clearing a failed app included; exceeding it raises TimeoutError, and
-    DEPLOY_FAILED raises ModelDeployFailed. With `timeout=None` there is no cap.
-    Tradeoff: an app that never reaches a terminal state (e.g. GPU-starved,
-    stuck in DEPLOYING) will hang forever.
+    Returns:
+        A handle on the deployment.
     """
     deadline = _deadline(timeout)
     meta, requirements = load_deploy_metadata(family, suffix, run_name)
@@ -449,7 +377,7 @@ def _deployment_of(model: DeploymentConfig) -> Deployment[Any]:
 
 
 def undeploy_model(key: DeploymentKey) -> None:
-    """Tear down the Ray Serve app of this deployment and drop its record."""
+    """Remove a deployment's Serve app and its record."""
     name = app_name(key)
     remaining = [a for a in _current_application_specs() if a["name"] != name]
     put_serve_applications(remaining)

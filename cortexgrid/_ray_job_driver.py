@@ -1,5 +1,3 @@
-"""Cluster-side entrypoint. Run by Ray as: python -m cortexgrid._ray_job_driver payload.pkl"""
-
 from __future__ import annotations
 
 import cloudpickle  # type: ignore
@@ -15,11 +13,7 @@ log = logging.getLogger("ray-job-driver")
 
 
 def record(result: JobResult) -> None:
-    """Persist the job's outcome beside its payload.
-
-    Best effort: a job that ran must not be reported as failed because its
-    result could not be uploaded. A caller waiting on the result gets
-    JobResultUnavailable instead, and the reason is in this log."""
+    """Record the job's result, logging instead of raising when that fails."""
     try:
         result.save_to_mlflow()
     except Exception:

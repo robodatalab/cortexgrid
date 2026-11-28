@@ -1,13 +1,3 @@
-"""Secrets API - client for the head's secrets server.
-
-The head runs a small HTTP server (k8s/seed/scripts/cortexgrid_head.py) that
-keeps every secret in a .env file on the head host. All calls go to
-$CORTEXGRID_HEAD_URL: http://robolab-head:7700 from a laptop on the tailnet,
-http://cortexgrid-head.default.svc.cluster.local:7700 from pods.
-
-There is no authentication: the head is only reachable over the tailnet.
-"""
-
 from __future__ import annotations
 
 import os
@@ -51,6 +41,6 @@ def set_secret(id: str, value: str) -> None:
 
 
 def delete_secret(id: str) -> None:
-    """Idempotent: already-gone is treated as success, matching HTTP DELETE semantics."""
+    """Delete a secret; deleting one that does not exist is not an error."""
     response = requests.delete(_secret_url(id), timeout=_TIMEOUT_S)
     response.raise_for_status()
