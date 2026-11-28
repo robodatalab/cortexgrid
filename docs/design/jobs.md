@@ -99,7 +99,7 @@ The driver records the outcome as a `JobResult` with the control plane: the retu
 | No result, and Ray reports the job failed or stopped | `JobFailed`, with the submission error from the history if there is one |
 | No result, and Ray reports the job finished (recording failed) | `JobResultUnavailable` |
 
-A `retry=True` job raises `ValueError` at once: retries are unbounded, so the wait would have no end. `JobFuture.status()` derives a `JobStatus` from Ray on every call; `PENDING` covers both "not submitted yet" and "queued in Ray".
+A `retry=True` job raises `ValueError` at once: retries are unbounded, so the wait would have no end. `JobFuture.status()` derives a `JobStatus` from Ray on every call. `PENDING` means the control plane has not handed the job to Ray yet; a job Ray has accepted but not started yet reads `RUNNING`.
 
 ## Stopping
 

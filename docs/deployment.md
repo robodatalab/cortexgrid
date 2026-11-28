@@ -98,7 +98,7 @@ A worker can be added before the head exists: it installs its prerequisites and 
 ./cg add head --aws
 ```
 
-This applies [terraform/platform](../terraform/platform/) (`eu-west-2`, state in `s3://robolab-terraform-state`) in one pass: a VPC with private subnets, the head EC2 instances with their EBS volumes, a Tailscale subnet router advertising the VPC, the S3 bucket and its IAM user, and RDS. Nothing has a public IP; everything is reached over Tailscale. Once the head joins the tailnet as `robolab-head`, `./cg` adds `Host robolab-aws` to `~/.ssh/config` and sets it up like an on-prem head, with `/storage` as its disk.
+This applies [terraform/platform](../terraform/platform/) (`eu-west-2`, state in `s3://robolab-terraform-state`) in one pass: a VPC with private subnets, the head EC2 instances with their EBS volumes, a Tailscale subnet router advertising the VPC, the S3 bucket and its IAM user, and RDS. No machine has a public IP (only the NAT gateway does, for outbound traffic); everything is reached over Tailscale. Once the head joins the tailnet as `robolab-head`, `./cg` adds `Host robolab-aws` to `~/.ssh/config` and sets it up like an on-prem head, with `/storage` as its disk.
 
 The stack also creates a second EC2 instance, `robolab-head-loki`, meant for Loki; `./cg add head --aws` sets up only `robolab-head`.
 

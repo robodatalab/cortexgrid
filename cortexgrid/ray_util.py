@@ -21,7 +21,7 @@ from ray.job_submission import JobSubmissionClient
 
 
 class JobStatus(str, Enum):
-    PENDING = "pending"  # Pending scheduling
+    PENDING = "pending"  # not handed to Ray yet
     RUNNING = "running"
     FINISHED = "finished"
     FAILED = "failed"
@@ -61,9 +61,9 @@ def get_ray_status(ray_job_id: str | None) -> str | None:
 def get_ray_job_status(ray_job_id: str | None) -> JobStatus:
     """Derive a job's observable status from a live Ray query.
 
-    Returns ``PENDING`` both when ``ray_job_id is None`` (never submitted)
-    and when Ray itself reports ``PENDING`` (queued). Callers that need
-    to distinguish those two must check ``ray_job_id is None`` first.
+    Returns ``PENDING`` only when ``ray_job_id is None``: the job has not
+    been handed to Ray yet. A submission Ray itself reports as ``PENDING``
+    (accepted, not started) reads as ``RUNNING``.
     """
     ray_status = get_ray_status(ray_job_id)
     if ray_job_id is None:

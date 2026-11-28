@@ -24,7 +24,7 @@ squash-merge ──▶ main ──▶ Argo CD syncs ──▶ pods roll         
 4. **`update_image_tags`** makes one commit, `bump versions`, on the PR branch:
    - bumps the `cortexgrid` patch version if the PR has not already changed it from `main`'s, and refreshes `uv.lock`;
    - writes each new image tag into the manifest that deploys it: [k8s/workloads/cortexgrid/kustomization.yaml](../../k8s/workloads/cortexgrid/kustomization.yaml) (MLflow, Ray, control plane), [k8s/workloads/cortexgrid_ui/kustomization.yaml](../../k8s/workloads/cortexgrid_ui/kustomization.yaml), the integration-test Jobs, and the runner scale set.
-5. **`all_checks_passed`** is the single required check.
+5. **`all_checks_passed`** gathers every job's result into one check, failing if any job failed or was cancelled.
 
 The bot commit becomes the PR's head. Its own `on_pull_request` run builds nothing (`detect` marks everything unchanged for `github-actions[bot]`) and reports the verdict the pushing run posted on the commit, so the head shows the pipeline's result. `[skip ci]` is not used because a squash merge copies every commit message into the merge commit, which would skip the post-merge workflows.
 

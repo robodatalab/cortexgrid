@@ -406,8 +406,9 @@ class JobFuture:
     job_id: str
 
     def status(self) -> JobStatus:
-        """The job's live status, derived from Ray. ``PENDING`` covers both
-        'the control plane has not picked it up yet' and 'queued in Ray'."""
+        """The job's live status, derived from Ray. ``PENDING`` means the
+        control plane has not handed the job to Ray yet; once Ray has it, a
+        job that has not started reads ``RUNNING``."""
         lifecycle = JobLifecycle.load_from_mlflow(self.run_id, self.job_id)
         return get_ray_job_status(lifecycle.get_ray_job_id())
 
