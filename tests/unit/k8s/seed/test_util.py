@@ -193,9 +193,6 @@ class TestLoadHeadEnv(unittest.TestCase):
         "GH_TOKEN=t\n"
         "TAILSCALE_OPERATOR_CLIENT_ID=i\n"
         "TAILSCALE_OPERATOR_CLIENT_SECRET=s\n"
-        "GH_APP_ID=1\n"
-        "GH_APP_INSTALLATION_ID=2\n"
-        'GH_APP_PRIVATE_KEY="-----BEGIN KEY-----\nabc\n-----END KEY-----"\n'
         "ROUTE53_ACCESS_KEY_ID=a\n"
         "ROUTE53_SECRET_ACCESS_KEY=b\n"
     )
@@ -209,7 +206,7 @@ class TestLoadHeadEnv(unittest.TestCase):
 
     def test_returns_values_when_complete(self) -> None:
         env = self._load(self._REQUIRED)
-        self.assertEqual(env["GH_APP_PRIVATE_KEY"], "-----BEGIN KEY-----\nabc\n-----END KEY-----")
+        self.assertEqual(env["GH_TOKEN"], "t")
         self.assertEqual(env["ROUTE53_ACCESS_KEY_ID"], "a")
 
     def test_empty_values_count_as_missing(self) -> None:
