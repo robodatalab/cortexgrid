@@ -11,10 +11,3 @@ patches:
       - op: replace
         path: /spec/source/path
         value: k8s/argo_deployments/onprem/secrets
-  - target:
-      kind: Application
-      name: cortexgrid
-    patch: |
-      - op: replace
-        path: /spec/source/path
-        value: k8s/workloads/cortexgrid/onprem

@@ -491,15 +491,15 @@ jobs:
           fi
           if [[ "${{ needs.build_jobs_control_plane.result }}" == "success" ]]; then
             NEW_IMAGE="ghcr.io/$OWNER/jobs-control-plane:${{ needs.build_jobs_control_plane.outputs.tag }}" \
-              yq -i '.images.jobsControlPlane = strenv(NEW_IMAGE)' k8s/workloads/cortexgrid/images.yaml
+              yq -i '.helmCharts[0].valuesInline.images.jobsControlPlane = strenv(NEW_IMAGE)' k8s/workloads/cortexgrid/kustomization.yaml
           fi
           if [[ "${{ needs.build_mlflow.result }}" == "success" ]]; then
             NEW_IMAGE="ghcr.io/$OWNER/mlflow:${{ needs.build_mlflow.outputs.tag }}" \
-              yq -i '.images.mlflow = strenv(NEW_IMAGE)' k8s/workloads/cortexgrid/images.yaml
+              yq -i '.helmCharts[0].valuesInline.images.mlflow = strenv(NEW_IMAGE)' k8s/workloads/cortexgrid/kustomization.yaml
           fi
           if [[ "${{ needs.build_ray.result }}" == "success" ]]; then
             NEW_IMAGE="ghcr.io/$OWNER/ray-head:${{ needs.build_ray.outputs.tag }}" \
-              yq -i '.images.ray = strenv(NEW_IMAGE)' k8s/workloads/cortexgrid/images.yaml
+              yq -i '.helmCharts[0].valuesInline.images.ray = strenv(NEW_IMAGE)' k8s/workloads/cortexgrid/kustomization.yaml
           fi
       # One commit for the version bump and the tags. It becomes the PR head,
       # so pushing it before the builds finish would hide them from the PR.

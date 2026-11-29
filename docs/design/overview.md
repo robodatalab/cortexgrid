@@ -56,7 +56,7 @@ Three rules follow from this:
 
 ## Profiles
 
-The same charts deploy two profiles, chosen at head setup from the machine's DMI vendor (`Amazon EC2` → `aws`, else `onprem`). [k8s/argocd.yaml](../../k8s/argocd.yaml) declares one bootstrap Application per profile and head setup keeps the matching one. Each profile is a kustomize overlay ([k8s/argo_deployments/aws/](../../k8s/argo_deployments/aws/), [onprem/](../../k8s/argo_deployments/onprem/)) over the shared [base/](../../k8s/argo_deployments/base/) Applications, adding its own `loki.yaml` and pointing the `secrets` and `cortexgrid` Applications at their profile's folders. For `cortexgrid` those are [k8s/workloads/cortexgrid/onprem/](../../k8s/workloads/cortexgrid/onprem/) and [aws/](../../k8s/workloads/cortexgrid/aws/), which render the same chart with the same image tags ([images.yaml](../../k8s/workloads/cortexgrid/images.yaml)); `aws` turns off the in-cluster MinIO and Postgres (`minio.enabled`, `postgres.enabled`), since it uses S3 and RDS.
+The same charts deploy two profiles, chosen at head setup from the machine's DMI vendor (`Amazon EC2` → `aws`, else `onprem`). [k8s/argocd.yaml](../../k8s/argocd.yaml) declares one bootstrap Application per profile and head setup keeps the matching one. Each profile is a kustomize overlay ([k8s/argo_deployments/aws/](../../k8s/argo_deployments/aws/), [onprem/](../../k8s/argo_deployments/onprem/)) over the shared [base/](../../k8s/argo_deployments/base/) Applications, adding its own `loki.yaml` and pointing the `secrets` Application at its own folder.
 
 Workloads read the same secret names in both profiles; the infrastructure layer decides their values:
 
@@ -67,7 +67,7 @@ Workloads read the same secret names in both profiles; the infrastructure layer 
 | `MLFLOW_TRACKING_URI`, `RAY_JOB_SERVER_URI`, `RAY_SERVE_URI`, `JOBS_CONTROL_PLANE_URI` | `ControlPlaneDetails`: the head's Tailscale IP plus each NodePort | same |
 | `ROUTE53_*`, `GH_*`, `TAILSCALE_*` | `EnvSecrets`, from `.env.head` | same |
 
-Every URL is the head's Tailscale IP plus a NodePort, so the same value works from a pod and from a laptop.
+Every URL is the head's Tailscale IP plus a NodePort, so the same value works from a pod and from a laptop. The in-cluster MinIO and Postgres are switchable in the chart (`minio.enabled`, `postgres.enabled`), but no overlay switches them off, so the `aws` profile deploys them too, where they cannot start: their `minio-credentials` and `postgres-credentials` Secrets are created only by the on-prem setup.
 
 ## Secrets
 
@@ -83,7 +83,7 @@ The tailnet is the boundary. No machine has a public IP: on AWS the head is in a
 
 | Label | Set by | What lands there |
 |---|---|---|
-| `role=head` | head setup | Argo CD, the control plane, MLflow, ray-head (CPU only), the dashboard, monitoring, and (on-prem) MinIO and Postgres |
+| `role=head` | head setup | Argo CD, the control plane, MLflow, ray-head (CPU only), the dashboard, monitoring, MinIO and Postgres |
 | `role=worker` | worker setup | — |
 | `worker=true` | worker setup (also on the head, when it is added as a worker) | a Ray worker pod |
 | `gpu=true` | worker setup, when `nvidia-smi -L` lists a GPU | the GPU flavour of the Ray worker, the NVIDIA device plugin |
