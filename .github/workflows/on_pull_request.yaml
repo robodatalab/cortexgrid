@@ -17,6 +17,7 @@ jobs:
   detect:
     runs-on: ubuntu-latest
     outputs:
+      changed_arc_runner: ${{steps.compute_dependency_fanout.outputs.changed_arc_runner}}
       changed_cortexgrid: ${{steps.compute_dependency_fanout.outputs.changed_cortexgrid}}
       changed_cortexgrid_integration: ${{steps.compute_dependency_fanout.outputs.changed_cortexgrid_integration}}
       changed_cortexgrid_ui_backend: ${{steps.compute_dependency_fanout.outputs.changed_cortexgrid_ui_backend}}
@@ -32,6 +33,8 @@ jobs:
         uses: dorny/paths-filter@v3
         with:
           filters: |
+            arc_runner:
+              - 'k8s/docker/arc_runner/**'
             cortexgrid:
               - 'cortexgrid/**'
               - 'tests/unit/cortexgrid/**'
@@ -66,6 +69,7 @@ jobs:
 
       - id: compute_dependency_fanout
         run: |
+          changed_arc_runner=${{steps.filter.outputs.arc_runner}}
           changed_cortexgrid=${{steps.filter.outputs.cortexgrid}}
           changed_cortexgrid_integration=${{steps.filter.outputs.cortexgrid_integration}}
           changed_cortexgrid_ui_backend=${{steps.filter.outputs.cortexgrid_ui_backend}}
@@ -88,6 +92,7 @@ jobs:
           # another bot commit. all_checks_passed reports the verdict the
           # pushing run posted on the commit instead.
           if [[ "${{ github.actor }}" == "github-actions[bot]" ]]; then
+              changed_arc_runner=false
               changed_cortexgrid=false
               changed_cortexgrid_integration=false
               changed_cortexgrid_ui_backend=false
@@ -99,6 +104,7 @@ jobs:
               changed_ray=false
           fi
 
+          echo "changed_arc_runner=$changed_arc_runner" >> "$GITHUB_OUTPUT"
           echo "changed_cortexgrid=$changed_cortexgrid" >> "$GITHUB_OUTPUT"
           echo "changed_cortexgrid_integration=$changed_cortexgrid_integration" >> "$GITHUB_OUTPUT"
           echo "changed_cortexgrid_ui_backend=$changed_cortexgrid_ui_backend"  >> "$GITHUB_OUTPUT"
@@ -175,6 +181,42 @@ jobs:
         with:
           python-version: "3.11.13"
       - run: uv run python -m unittest discover -s tests/unit/k8s -t . -v
+
+  build_arc_runner:
+    needs: detect
+    if: needs.detect.outputs.changed_arc_runner == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.t.outputs.value }}
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/arc-runner
+    steps:
+      - uses: actions/checkout@v4
+      - id: t
+        run: echo "value=${{ github.event.pull_request.head.sha }}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: exists
+        run: |
+          if docker manifest inspect "$IMAGE:${{ steps.t.outputs.value }}" >/dev/null 2>&1; then
+            echo "value=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.exists.outputs.value != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: k8s/docker/arc_runner/Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ steps.t.outputs.value }}
+          cache-from: type=registry,ref=${{ env.IMAGE }}:buildcache
+          cache-to: type=registry,ref=${{ env.IMAGE }}:buildcache,mode=max
 
   build_cortexgrid_integration:
     needs: detect
@@ -428,6 +470,7 @@ jobs:
     needs:
       [
         test_cortexgrid,
+        build_arc_runner,
         build_cortexgrid_integration,
         build_cortexgrid_ui_backend,
         build_cortexgrid_ui_frontend,
@@ -473,6 +516,10 @@ jobs:
           uv lock
       - name: Set the new image tags
         run: |
+          if [[ "${{ needs.build_arc_runner.result }}" == "success" ]]; then
+            NEW_IMAGE="ghcr.io/$OWNER/arc-runner:${{ needs.build_arc_runner.outputs.tag }}" \
+              yq -i '.helmCharts[0].valuesInline.template.spec.containers[0].image = strenv(NEW_IMAGE)' k8s/workloads/arc_runner_set/kustomization.yaml
+          fi
           if [[ "${{ needs.build_cortexgrid_integration.result }}" == "success" ]]; then
             NEW_IMAGE="ghcr.io/$OWNER/cortexgrid-integration:${{ needs.build_cortexgrid_integration.outputs.tag }}" \
               yq -i '.spec.template.spec.containers[0].image = strenv(NEW_IMAGE)' k8s/workloads/cortexgrid_integration_tests/job.yaml
@@ -491,15 +538,15 @@ jobs:
           fi
           if [[ "${{ needs.build_jobs_control_plane.result }}" == "success" ]]; then
             NEW_IMAGE="ghcr.io/$OWNER/jobs-control-plane:${{ needs.build_jobs_control_plane.outputs.tag }}" \
-              yq -i '.images.jobsControlPlane = strenv(NEW_IMAGE)' k8s/workloads/cortexgrid/images.yaml
+              yq -i '.helmCharts[0].valuesInline.images.jobsControlPlane = strenv(NEW_IMAGE)' k8s/workloads/cortexgrid/kustomization.yaml
           fi
           if [[ "${{ needs.build_mlflow.result }}" == "success" ]]; then
             NEW_IMAGE="ghcr.io/$OWNER/mlflow:${{ needs.build_mlflow.outputs.tag }}" \
-              yq -i '.images.mlflow = strenv(NEW_IMAGE)' k8s/workloads/cortexgrid/images.yaml
+              yq -i '.helmCharts[0].valuesInline.images.mlflow = strenv(NEW_IMAGE)' k8s/workloads/cortexgrid/kustomization.yaml
           fi
           if [[ "${{ needs.build_ray.result }}" == "success" ]]; then
             NEW_IMAGE="ghcr.io/$OWNER/ray-head:${{ needs.build_ray.outputs.tag }}" \
-              yq -i '.images.ray = strenv(NEW_IMAGE)' k8s/workloads/cortexgrid/images.yaml
+              yq -i '.helmCharts[0].valuesInline.images.ray = strenv(NEW_IMAGE)' k8s/workloads/cortexgrid/kustomization.yaml
           fi
       # One commit for the version bump and the tags. It becomes the PR head,
       # so pushing it before the builds finish would hide them from the PR.
@@ -522,6 +569,7 @@ jobs:
       - test_cortexgrid_ui_frontend
       - test_jobs_control_plane
       - test_k8s_seed
+      - build_arc_runner
       - build_cortexgrid_integration
       - build_cortexgrid_ui_backend
       - build_cortexgrid_ui_frontend

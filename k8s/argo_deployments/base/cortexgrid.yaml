@@ -8,7 +8,7 @@ spec:
   source:
     repoURL: https://github.com/robodatalab/cortexgrid.git
     targetRevision: main
-    path: PATCHED-BY-OVERLAY
+    path: k8s/workloads/cortexgrid
   destination:
     server: https://kubernetes.default.svc
     namespace: cortexgrid

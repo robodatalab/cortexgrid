@@ -26,3 +26,6 @@ lambda/*.zip
 
 # local infra config
 infra-config.yaml
+
+# kustomize helmCharts pull cache (created by local `kustomize build --enable-helm`)
+k8s/argo_deployments/*/arc_runner_set/charts/

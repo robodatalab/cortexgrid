@@ -5,9 +5,10 @@ on:
         branches: [main]
         paths:
             - "k8s/workloads/cortexgrid_integration_tests/job.yaml"
-            - "k8s/workloads/cortexgrid/**"
+            - "k8s/workloads/cortexgrid/kustomization.yaml"
             - "k8s/workloads/cortexgrid_ui/kustomization.yaml"
             - "k8s/workloads/cortexgrid_ui_integration_tests/job.yaml"
+            - "k8s/workloads/arc_runner_set/**"
             - ".github/actions/cluster_access/**"
             - ".github/workflows/on_post_merge_cortexgrid_ui.yaml"
 

@@ -16,6 +16,9 @@ HEAD_ENV = (
     "GH_TOKEN=gh-token\n"
     "TAILSCALE_OPERATOR_CLIENT_ID=ts-id\n"
     "TAILSCALE_OPERATOR_CLIENT_SECRET=ts-secret\n"
+    "GH_APP_ID=1\n"
+    "GH_APP_INSTALLATION_ID=2\n"
+    'GH_APP_PRIVATE_KEY="-----BEGIN KEY-----\nabc\n-----END KEY-----"\n'
     "ROUTE53_ACCESS_KEY_ID=r53-id\n"
     "ROUTE53_SECRET_ACCESS_KEY=r53-key\n"
 )

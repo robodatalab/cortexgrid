@@ -18,12 +18,12 @@ squash-merge ──▶ main ──▶ Argo CD syncs ──▶ pods roll         
 
 [on_pull_request.yaml](../../.github/workflows/on_pull_request.yaml) runs on every push to a PR; a newer push cancels the running one.
 
-1. **`detect`** decides what changed with path filters, one per component (`cortexgrid`, `jobs_control_plane`, the dashboard's backend and frontend, `k8s_seed` (seed scripts and charts), the `mlflow` and `ray` images, and the two integration-test images). A change to `cortexgrid/` also marks everything built on it: the dashboard backend, the control plane, and both integration-test images.
+1. **`detect`** decides what changed with path filters, one per component (`cortexgrid`, `jobs_control_plane`, the dashboard's backend and frontend, `k8s_seed` (seed scripts and charts), the `mlflow`, `ray` and `arc_runner` images, and the two integration-test images). A change to `cortexgrid/` also marks everything built on it: the dashboard backend, the control plane, and both integration-test images.
 2. **Tests** run for each changed component.
 3. **Images** build for each changed component, after its tests, tagged `ghcr.io/<owner>/<image>:<PR head SHA>`. A build is skipped when that tag already exists, so re-running a PR rebuilds nothing. Images are `linux/amd64`, except `ray-head`, which is also `linux/arm64` for the DGX Spark.
 4. **`update_image_tags`** makes one commit, `bump versions`, on the PR branch:
    - bumps the `cortexgrid` patch version if the PR has not already changed it from `main`'s, and refreshes `uv.lock`;
-   - writes each new image tag into the manifest that deploys it: [k8s/workloads/cortexgrid/images.yaml](../../k8s/workloads/cortexgrid/images.yaml) (MLflow, Ray, control plane; shared by both profiles), [k8s/workloads/cortexgrid_ui/kustomization.yaml](../../k8s/workloads/cortexgrid_ui/kustomization.yaml), and the integration-test Jobs.
+   - writes each new image tag into the manifest that deploys it: [k8s/workloads/cortexgrid/kustomization.yaml](../../k8s/workloads/cortexgrid/kustomization.yaml) (MLflow, Ray, control plane), [k8s/workloads/cortexgrid_ui/kustomization.yaml](../../k8s/workloads/cortexgrid_ui/kustomization.yaml), the integration-test Jobs, and the runner scale set.
 5. **`all_checks_passed`** gathers every job's result into one check, failing if any job failed or was cancelled.
 
 The bot commit becomes the PR's head. Its own `on_pull_request` run builds nothing (`detect` marks everything unchanged for `github-actions[bot]`) and reports the verdict the pushing run posted on the commit, so the head shows the pipeline's result. `[skip ci]` is not used because a squash merge copies every commit message into the merge commit, which would skip the post-merge workflows.
@@ -38,7 +38,7 @@ Argo CD syncs every Application from `main` automatically, with pruning and self
 
 | Workflow | Runs when `main` changes | Does |
 |---|---|---|
-| [on_post_merge_cortexgrid.yaml](../../.github/workflows/on_post_merge_cortexgrid.yaml) | anything under `k8s/workloads/cortexgrid/`, its integration-test Job, the cluster-access action | Waits for the `cortexgrid` app, runs `tests/integration/cortexgrid` |
+| [on_post_merge_cortexgrid.yaml](../../.github/workflows/on_post_merge_cortexgrid.yaml) | the `cortexgrid` kustomization, its integration-test Job, the runner set, the cluster-access action | Waits for the `cortexgrid` app, runs `tests/integration/cortexgrid` |
 | [on_post_merge_cortexgrid_ui.yaml](../../.github/workflows/on_post_merge_cortexgrid_ui.yaml) | the same, plus the `cortexgrid_ui` kustomization and its test Job | Waits for the `cortexgrid` and `cortexgrid-ui` apps, runs `tests/integration/cortexgrid_ui` |
 | [on_post_merge_badges.yaml](../../.github/workflows/on_post_merge_badges.yaml) | anything but `README.md` | Copies the merged PR's job results into the README's status badges |
 | [pypi_publish.yml](../../.github/workflows/pypi_publish.yml) | `pyproject.toml` | Builds and publishes `cortexgrid` if its version is not on PyPI yet |

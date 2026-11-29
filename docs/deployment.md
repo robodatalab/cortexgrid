@@ -19,7 +19,7 @@ You manage the cluster with `./cg` at the repo root ([k8s/seed/cli.py](../k8s/se
 | Object storage | Files, checkpoints, model weights, MLflow artifacts | S3 on AWS, in-cluster MinIO (`:30900`) on your own machines |
 | Monitoring | Prometheus, Grafana, Loki, Vector | https://grafana.robodatalab.com, https://prometheus.robodatalab.com |
 | Argo CD | Syncs the cluster from `main` | https://argo.robodatalab.com |
-| Platform add-ons | cert-manager (HTTPS certificates), Tailscale operator (also CI's way into the cluster), NVIDIA device plugin, External Secrets + Reflector | — |
+| Platform add-ons | cert-manager (HTTPS certificates), Tailscale operator (also CI's way into the cluster), NVIDIA device plugin, External Secrets + Reflector, a GitHub Actions runner scale set (`arc-runners`, which no workflow uses at the moment) | — |
 
 The `*.robodatalab.com` names are public DNS records pointing at the head's tailnet name, so they only work from inside the tailnet. The bare ports are NodePorts on the head's Tailscale IP.
 
@@ -47,6 +47,7 @@ Workloads read the same secret names in both profiles; only their values differ.
 |---|---|
 | `GH_TOKEN` | GitHub token with `read:packages`; pulls the private images and is Argo CD's repo credential |
 | `TAILSCALE_OPERATOR_CLIENT_ID` / `_SECRET` | Tailscale OAuth client for the in-cluster Tailscale operator |
+| `GH_APP_ID` / `GH_APP_INSTALLATION_ID` / `GH_APP_PRIVATE_KEY` | GitHub App for the in-cluster Actions runners (quote the multi-line PEM) |
 | `ROUTE53_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY` | IAM user with Route 53 access to the `robodatalab.com` zone; cert-manager issues HTTPS certificates with it |
 | `TAILSCALE_AUTH_KEY` | AWS only: reusable, non-ephemeral auth key the EC2 machines join the tailnet with |
 | `TS_OAUTH_CLIENT_ID` / `TS_OAUTH_SECRET` | Optional: lets `./cg del head` remove stale cluster devices from the tailnet |
