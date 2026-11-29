@@ -49,7 +49,6 @@ Workloads read the same secret names in both profiles; only their values differ.
 | `TAILSCALE_OPERATOR_CLIENT_ID` / `_SECRET` | Tailscale OAuth client for the in-cluster Tailscale operator |
 | `ROUTE53_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY` | IAM user with Route 53 access to the `robodatalab.com` zone; cert-manager issues HTTPS certificates with it |
 | `TAILSCALE_AUTH_KEY` | AWS only: reusable, non-ephemeral auth key the EC2 machines join the tailnet with |
-| `TS_OAUTH_CLIENT_ID` / `TS_OAUTH_SECRET` | Optional: lets `./cg del head` remove stale cluster devices from the tailnet |
 
 Head setup generates or looks up everything else.
 
@@ -107,12 +106,13 @@ The stack also creates a second EC2 instance, `robolab-head-loki`, meant for Lok
 
 `./cg add head` runs these steps in order ([k8s/seed/head.py](../k8s/seed/head.py)), each one recorded under the head in [infra-config.yaml](../infra-config.yaml) once it completes:
 
-1. Installs prerequisites and names the machine `robolab-head` on the tailnet.
-2. Starts the head secrets server (systemd unit `cortexgrid-head`, values in `/etc/cortexgrid/.env`) and publishes `.env.head` to it; on AWS, also the Terraform outputs (RDS URIs, S3 bucket and keys).
-3. Installs k3s (version pinned as `K3S_VERSION` in [k8s/seed/util.py](../k8s/seed/util.py)), bound to Tailscale, and stages the Argo CD bootstrap ([k8s/argocd.yaml](../k8s/argocd.yaml)) for the detected profile.
-4. Merges the kubeconfig into `~/.kube/config` as context `robolab`, and points persistent volumes at the storage disk.
-5. On-prem: generates the Postgres password and the object storage access key, and publishes their URIs and credentials.
-6. Seeds Argo CD's own credentials, publishes the service URLs (`MLFLOW_TRACKING_URI`, `RAY_JOB_SERVER_URI`, `RAY_SERVE_URI`, `JOBS_CONTROL_PLANE_URI`), labels the nodes and waits for Argo CD.
+1. Checks the tailnet for devices a previous cluster left behind (offline machines tagged `tag:k8s`) and, if there are any, pauses until you have deleted them in the [Tailscale admin panel](https://login.tailscale.com/admin/machines). Otherwise the new cluster's devices register as `ray-1`, `tailscale-operator-1`, ….
+2. Installs prerequisites and names the machine `robolab-head` on the tailnet.
+3. Starts the head secrets server (systemd unit `cortexgrid-head`, values in `/etc/cortexgrid/.env`) and publishes `.env.head` to it; on AWS, also the Terraform outputs (RDS URIs, S3 bucket and keys).
+4. Installs k3s (version pinned as `K3S_VERSION` in [k8s/seed/util.py](../k8s/seed/util.py)), bound to Tailscale, and stages the Argo CD bootstrap ([k8s/argocd.yaml](../k8s/argocd.yaml)) for the detected profile.
+5. Merges the kubeconfig into `~/.kube/config` as context `robolab`, and points persistent volumes at the storage disk.
+6. On-prem: generates the Postgres password and the object storage access key, and publishes their URIs and credentials.
+7. Seeds Argo CD's own credentials, publishes the service URLs (`MLFLOW_TRACKING_URI`, `RAY_JOB_SERVER_URI`, `RAY_SERVE_URI`, `JOBS_CONTROL_PLANE_URI`), labels the nodes and waits for Argo CD.
 
 A failed `./cg add` shows in `infra-config.yaml` which step it stopped at. Every step is safe to repeat, so fix the cause and run the same command again.
 
@@ -154,6 +154,8 @@ Secrets reach pods through the External Secrets Operator, which reads the head s
 ./cg del --all         # every worker, then the head
 ./cg restart           # tear every role down and add it back (keeps the AWS stack)
 ```
+
+Head teardown ends by listing the cluster's devices still on the tailnet (`ray`, `tailscale-operator`, …) and pausing until you have deleted them in the [Tailscale admin panel](https://login.tailscale.com/admin/machines), so the next setup can register them under the same names.
 
 Teardown keeps the head's `/etc/cortexgrid/.env`, so its secrets survive a restart. It deletes the cluster's data on the storage disk.
 

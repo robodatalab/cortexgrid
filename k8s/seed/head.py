@@ -19,6 +19,7 @@ def _on_aws(deps: dict) -> bool:
 
 def build() -> Pipeline:
     return Pipeline([
+        operators.StaleTailnetDevices(),
         operators.InstallPrereqs(),
         operators.TailscaleHostname(),
         # HeadServer, EnvSecrets and TerraformOutputs run before K3sServer so
