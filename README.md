@@ -24,12 +24,12 @@ cortexgrid is a Python library, and the cluster it talks to, for running ML work
 - **Async job submission** — `cortexgrid.remote(fn, *args, num_gpus=, num_cpus=, retry=)` ships a Python callable, and the code and packages it needs, to the cluster and returns a `JobFuture` immediately.
 - **Blocking results** — `future.result()` (or `cortexgrid.get_job_result(job_id)`) waits for the job and hands back what the function returned, raising what it raised.
 - **Experiment tracking** — `Experiment.init(name)` starts a run in an experiment; `log_metric`, `log_params`, `log_artifact` log to it in MLflow.
-- **Checkpoint / resume** — `cortexgrid.checkpoint()` / `resume()` persist training state to S3/MinIO so a retried job picks up where the failed attempt left off.
+- **Checkpoint / resume** — `cortexgrid.checkpoint()` / `resume()` persist training state to S3 or SeaweedFS so a retried job picks up where the failed attempt left off.
 - **Retries** — `retry=True` on `remote()` resubmits a job every time it fails, until you stop it.
 - **Model registry and serving** — `save_model` / `import_model` / `register_model` store a model with the serve-app that fronts it; `deploy_model` serves it on Ray Serve, on the smallest GPU it fits, pausing idle models when there are more models than GPUs.
-- **Storage** — `upload`, `upload_dir`, `download` against S3 (AWS) or MinIO (on-prem).
+- **Storage** — `upload`, `upload_dir`, `download` against S3 (AWS) or SeaweedFS (on-prem).
 - **Secrets** — `get_secret`, `set_secret` against the head's secrets server at `$CORTEXGRID_HEAD_URL`.
-- **Two deployment profiles** — the same manifests target either AWS (managed Postgres + S3) or your own machines (in-cluster Postgres + MinIO).
+- **Two deployment profiles** — the same manifests target either AWS (managed Postgres + S3) or your own machines (in-cluster Postgres + SeaweedFS).
 - **GitOps cluster bootstrap** — `./cg add head` / `./cg add worker` install k3s and seed Argo CD; the rest syncs from `k8s/`.
 - **Dashboard** — `cortexgrid-ui` browses experiments, runs, jobs and their logs, models and deployments.
 

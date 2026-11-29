@@ -43,7 +43,7 @@ _RAY_DASHBOARD_NODEPORT = 30265
 _RAY_SERVE_NODEPORT = 30000
 _JOBS_CONTROL_PLANE_NODEPORT = 30700
 _POSTGRES_NODEPORT = 30432
-_MINIO_S3_NODEPORT = 30900
+_OBJECT_STORAGE_NODEPORT = 30900
 
 
 def mlflow_tracking_uri_for(tailscale_ip: str) -> str:
@@ -66,8 +66,8 @@ def postgres_uri_for(tailscale_ip: str, db: str, user: str, password: str) -> st
     return f"postgresql://{user}:{password}@{tailscale_ip}:{_POSTGRES_NODEPORT}/{db}"
 
 
-def minio_s3_endpoint_for(tailscale_ip: str) -> str:
-    return f"http://{tailscale_ip}:{_MINIO_S3_NODEPORT}"
+def object_storage_endpoint_for(tailscale_ip: str) -> str:
+    return f"http://{tailscale_ip}:{_OBJECT_STORAGE_NODEPORT}"
 
 
 # Head secrets server (HeadServer operator, scripts/cortexgrid_head.py). Runs on

@@ -123,7 +123,7 @@ spec:
             # replicas with unmodified boto3, which only reads the standard
             # AWS_* env names; map them from the s3-creds Secret's S3_* keys.
             # Same explicit bridge as mlflow. AWS_ENDPOINT_URL_S3 (botocore
-            # >=1.31) redirects the S3 service to the in-cluster MinIO Service
+            # >=1.31) redirects the S3 service to the in-cluster object storage
             # on on-prem and to regional s3.amazonaws.com on AWS.
             - name: AWS_ACCESS_KEY_ID
               valueFrom:

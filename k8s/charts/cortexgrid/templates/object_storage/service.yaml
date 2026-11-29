@@ -1,0 +1,18 @@
+{{- if .Values.objectStorage.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: object-storage
+  labels:
+    {{- include "cortexgrid.labels" . | nindent 4 }}
+    app: object-storage
+spec:
+  type: NodePort
+  selector:
+    app: object-storage
+  ports:
+    - name: s3
+      port: {{ .Values.services.objectStorage.port }}
+      targetPort: {{ .Values.services.objectStorage.port }}
+      nodePort: 30900
+{{- end }}

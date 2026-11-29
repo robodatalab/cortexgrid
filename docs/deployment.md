@@ -16,7 +16,7 @@ You manage the cluster with `./cg` at the repo root ([k8s/seed/cli.py](../k8s/se
 | MLflow | Metrics and params of each run | https://mlflow.robodatalab.com |
 | cortexgrid-ui | The dashboard | https://cortexgrid.robodatalab.com |
 | Postgres | `cortexgrid`, `mlflow` and `notes` databases | RDS on AWS, in-cluster (`:30432`) on your own machines |
-| Object storage | Files, checkpoints, model weights, MLflow artifacts | S3 on AWS, in-cluster MinIO (`:30900`) on your own machines |
+| Object storage | Files, checkpoints, model weights, MLflow artifacts | S3 on AWS, in-cluster SeaweedFS (`:30900`) on your own machines |
 | Monitoring | Prometheus, Grafana, Loki, Vector | https://grafana.robodatalab.com, https://prometheus.robodatalab.com |
 | Argo CD | Syncs the cluster from `main` | https://argo.robodatalab.com |
 | Platform add-ons | cert-manager (HTTPS certificates), Tailscale operator (also CI's way into the cluster), NVIDIA device plugin, External Secrets + Reflector | — |
@@ -31,7 +31,7 @@ The same manifests deploy two profiles. The head's setup detects which one it is
 |---|---|---|
 | Head | An existing machine you name | An EC2 instance Terraform creates |
 | Postgres | In-cluster, password generated at setup | RDS |
-| Object storage | In-cluster MinIO, password generated at setup | S3 bucket `robolab-data` |
+| Object storage | In-cluster SeaweedFS, access key generated at setup | S3 bucket `robolab-data` |
 | Persistent volumes | On the disk you pass as `--storage` | On an EBS volume mounted at `/storage` |
 
 Workloads read the same secret names in both profiles; only their values differ.
@@ -111,7 +111,7 @@ The stack also creates a second EC2 instance, `robolab-head-loki`, meant for Lok
 2. Starts the head secrets server (systemd unit `cortexgrid-head`, values in `/etc/cortexgrid/.env`) and publishes `.env.head` to it; on AWS, also the Terraform outputs (RDS URIs, S3 bucket and keys).
 3. Installs k3s (version pinned as `K3S_VERSION` in [k8s/seed/util.py](../k8s/seed/util.py)), bound to Tailscale, and stages the Argo CD bootstrap ([k8s/argocd.yaml](../k8s/argocd.yaml)) for the detected profile.
 4. Merges the kubeconfig into `~/.kube/config` as context `robolab`, and points persistent volumes at the storage disk.
-5. On-prem: generates the Postgres and MinIO passwords and publishes their URIs and credentials.
+5. On-prem: generates the Postgres password and the object storage access key, and publishes their URIs and credentials.
 6. Seeds Argo CD's own credentials, publishes the service URLs (`MLFLOW_TRACKING_URI`, `RAY_JOB_SERVER_URI`, `RAY_SERVE_URI`, `JOBS_CONTROL_PLANE_URI`), labels the nodes and waits for Argo CD.
 
 A failed `./cg add` shows in `infra-config.yaml` which step it stopped at. Every step is safe to repeat, so fix the cause and run the same command again.

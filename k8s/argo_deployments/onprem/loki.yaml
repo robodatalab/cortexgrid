@@ -34,8 +34,8 @@ spec:
               ruler: loki-chunks
               admin: loki-chunks
             s3:
-              # On-prem s3-creds points at the in-cluster MinIO Service.
-              # path-style is required because MinIO does not do
+              # On-prem s3-creds points at the in-cluster SeaweedFS object storage.
+              # path-style is required because it does not do
               # virtual-hosted-style addressing.
               endpoint: "${S3_ENDPOINT_URL}"
               region: "${S3_REGION}"

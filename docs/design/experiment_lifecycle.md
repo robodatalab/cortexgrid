@@ -24,7 +24,7 @@ Postgres (in-cluster on-prem, RDS on AWS): database cortexgrid ◀┘
 | Data | Where |
 |---|---|
 | Experiments, runs, job lifecycles, job manifests, job results, checkpoint manifests, registry entries, run → imported model links, deployments | `cortexgrid` database |
-| Job code and payload tarballs, checkpoint attributes, model weights, serve bundles, user files | Object storage (S3 or MinIO) |
+| Job code and payload tarballs, checkpoint attributes, model weights, serve bundles, user files | Object storage (S3 or SeaweedFS) |
 | Metrics, params, logged artifacts of each run | MLflow (its own `mlflow` database and the `mlflow-artifacts` storage) |
 
 Each experiment and run maps onto an MLflow experiment and run, which exist only so MLflow can show the metrics. The run id is MLflow's.

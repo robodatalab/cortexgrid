@@ -1,6 +1,6 @@
 """TerraformOutputs -- AWS profile only.
 
-The AWS analog of MinioCredentials + PostgresCredentials: terraform/platform
+The AWS analog of ObjectStorageCredentials + PostgresCredentials: terraform/platform
 provisions S3, RDS and the robolab-dgx IAM user, and this operator publishes
 their coordinates and credentials from `terraform output` to the head secrets
 store: S3_BUCKET_NAME, S3_ENDPOINT_URL, S3_REGION, S3_ACCESS_KEY_ID,

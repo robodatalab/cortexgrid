@@ -1,8 +1,8 @@
-{{- if .Values.minio.enabled }}
+{{- if .Values.objectStorage.enabled }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: minio-data
+  name: object-storage-data
   labels:
     {{- include "cortexgrid.labels" . | nindent 4 }}
 spec:
@@ -10,5 +10,5 @@ spec:
     - ReadWriteOnce
   resources:
     requests:
-      storage: {{ .Values.storage.minio }}
+      storage: {{ .Values.storage.objectStorage }}
 {{- end }}

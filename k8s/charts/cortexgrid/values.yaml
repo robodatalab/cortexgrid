@@ -3,9 +3,9 @@ images:
   ray: ghcr.io/robodatalab/ray-head:latest
   jobsControlPlane: ghcr.io/robodatalab/jobs-control-plane:latest
 
-# Per-component switches. On AWS, minio and postgres are external (S3, RDS) so
+# Per-component switches. On AWS, object storage and postgres are external (S3, RDS) so
 # the in-cluster deployments are disabled and the chart only ships the consumers.
-minio:
+objectStorage:
   enabled: true
 postgres:
   enabled: true
@@ -25,8 +25,8 @@ services:
   jobsControlPlane:
     port: 8000
     nodePort: 30700
-  minio:
-    host: minio.cortexgrid.svc.cluster.local
+  objectStorage:
+    host: object-storage.cortexgrid.svc.cluster.local
     port: 9000
   ray:
     headHost: ray-head.cortexgrid.svc.cluster.local
@@ -37,7 +37,7 @@ services:
     prometheus: http://kube-prometheus-stack-prometheus.monitoring.svc.cluster.local:9090
 
 storage:
-  minio: 100Gi
+  objectStorage: 100Gi
   postgres: 20Gi
 
 ingress:
