@@ -42,7 +42,6 @@ jobs:
             test_cortexgrid_ui_frontend
             test_jobs_control_plane
             test_k8s_seed
-            build_arc_runner
             build_cortexgrid_integration
             build_cortexgrid_ui_backend
             build_cortexgrid_ui_frontend
