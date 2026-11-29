@@ -1,7 +1,7 @@
 # Cortexgrid examples — run from the repo root's .venv
 #
 # Prerequisites:
-#   - DGX stack running (MLflow, Ray, MinIO, jobs control plane)
+#   - DGX stack running (MLflow, Ray, SeaweedFS, jobs control plane)
 #   - cortexgrid installed in the active venv (pip install -e .)
 #
 # Usage:

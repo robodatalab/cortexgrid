@@ -1,0 +1,47 @@
+{{- if .Values.objectStorage.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: object-storage-bucket-init
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+  labels:
+    {{- include "cortexgrid.labels" . | nindent 4 }}
+spec:
+  ttlSecondsAfterFinished: 300
+  template:
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: aws-cli
+          image: amazon/aws-cli:2.42.5
+          env:
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: object-storage-credentials
+                  key: ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: object-storage-credentials
+                  key: SECRET_ACCESS_KEY
+            - name: AWS_DEFAULT_REGION
+              value: us-east-1
+            - name: AWS_ENDPOINT_URL
+              value: http://{{ .Values.services.objectStorage.host }}:{{ .Values.services.objectStorage.port }}
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              until aws s3api list-buckets >/dev/null 2>&1; do
+                echo "waiting for object storage..."
+                sleep 2
+              done
+              for bucket in mlflow-artifacts loki-chunks; do
+                aws s3api head-bucket --bucket "$bucket" 2>/dev/null \
+                  || aws s3api create-bucket --bucket "$bucket" >/dev/null
+              done
+{{- end }}

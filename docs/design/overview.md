@@ -20,7 +20,7 @@ How the cortexgrid library and the cluster it talks to work. For using the libra
 │  cortexgrid  │           │ jobs control plane :30700 ──▶ Postgres      │     │  (GPU or CPU-only)     │
 └──────────────┘           │ ray-head: dashboard :30265, Serve :30000    │◀───▶│  runs jobs and         │
                            │ MLflow :30500        cortexgrid-ui :30088   │     │  Serve replicas        │
-                           │ MinIO :30900 (onprem) │ S3 + RDS (aws)      │     └────────────────────────┘
+                           │ SeaweedFS :30900 (onprem) │ S3 + RDS (aws)  │     └────────────────────────┘
                            │ Argo CD, monitoring, cert-manager, ESO, ... │
                            └─────────────────────────────────────────────┘
 ```
@@ -32,7 +32,7 @@ How the cortexgrid library and the cluster it talks to work. For using the libra
 | Jobs control plane | [jobs_control_plane/](../../jobs_control_plane/) | Owns the `cortexgrid` database behind an HTTP API, submits jobs to Ray, mirrors Serve app status into deployment records |
 | Ray | [k8s/charts/cortexgrid/templates/ray/](../../k8s/charts/cortexgrid/templates/ray/) | Executes jobs (Ray Jobs) and serves models (Ray Serve) |
 | MLflow | [k8s/charts/cortexgrid/templates/mlflow/](../../k8s/charts/cortexgrid/templates/mlflow/) | Displays each run's metrics, params and artifacts; nothing else |
-| Object storage | S3 or MinIO | Blobs: job code and payloads, checkpoint attributes, model weights, serve bundles, MLflow artifacts, user files |
+| Object storage | S3 or SeaweedFS | Blobs: job code and payloads, checkpoint attributes, model weights, serve bundles, MLflow artifacts, user files |
 | Dashboard | [cortexgrid_ui/](../../cortexgrid_ui/) | FastAPI backend (built on the library and the Kubernetes API) plus a React frontend |
 | GitOps | [k8s/](../../k8s/) | Argo CD syncs the cluster from `main` |
 
@@ -62,12 +62,12 @@ Workloads read the same secret names in both profiles; the infrastructure layer 
 
 | Secret | `aws` | `onprem` |
 |---|---|---|
-| `S3_ENDPOINT_URL`, `S3_REGION`, `S3_BUCKET_NAME`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | `TerraformOutputs`: regional S3, bucket `robolab-data`, the `robolab-dgx` IAM user | `MinioCredentials`: MinIO on the head's NodePort, bucket `mlflow-artifacts`, a generated admin password |
+| `S3_ENDPOINT_URL`, `S3_REGION`, `S3_BUCKET_NAME`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | `TerraformOutputs`: regional S3, bucket `robolab-data`, the `robolab-dgx` IAM user | `ObjectStorageCredentials`: SeaweedFS on the head's NodePort, bucket `mlflow-artifacts`, a generated secret access key |
 | `CORTEXGRID_DB_URI`, `MLFLOW_BACKEND_STORE_URI`, `NOTES_DB_URI` | `TerraformOutputs`: RDS | `PostgresCredentials`: in-cluster Postgres, generated password |
 | `MLFLOW_TRACKING_URI`, `RAY_JOB_SERVER_URI`, `RAY_SERVE_URI`, `JOBS_CONTROL_PLANE_URI` | `ControlPlaneDetails`: the head's Tailscale IP plus each NodePort | same |
 | `ROUTE53_*`, `GH_*`, `TAILSCALE_*` | `EnvSecrets`, from `.env.head` | same |
 
-Every URL is the head's Tailscale IP plus a NodePort, so the same value works from a pod and from a laptop. The in-cluster MinIO and Postgres are switchable in the chart (`minio.enabled`, `postgres.enabled`), but no overlay switches them off, so the `aws` profile deploys them too, where they cannot start: their `minio-credentials` and `postgres-credentials` Secrets are created only by the on-prem setup.
+Every URL is the head's Tailscale IP plus a NodePort, so the same value works from a pod and from a laptop. The in-cluster object storage (SeaweedFS) and Postgres are switchable in the chart (`objectStorage.enabled`, `postgres.enabled`), but no overlay switches them off, so the `aws` profile deploys them too, where they cannot start: their `object-storage-credentials` and `postgres-credentials` Secrets are created only by the on-prem setup.
 
 ## Secrets
 
@@ -83,7 +83,7 @@ The tailnet is the boundary. No machine has a public IP: on AWS the head is in a
 
 | Label | Set by | What lands there |
 |---|---|---|
-| `role=head` | head setup | Argo CD, the control plane, MLflow, ray-head (CPU only), the dashboard, monitoring, MinIO and Postgres |
+| `role=head` | head setup | Argo CD, the control plane, MLflow, ray-head (CPU only), the dashboard, monitoring, SeaweedFS and Postgres |
 | `role=worker` | worker setup | — |
 | `worker=true` | worker setup (also on the head, when it is added as a worker) | a Ray worker pod |
 | `gpu=true` | worker setup, when `nvidia-smi -L` lists a GPU | the GPU flavour of the Ray worker, the NVIDIA device plugin |

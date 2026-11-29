@@ -31,8 +31,8 @@ def build() -> Pipeline:
         operators.Kubeconfig(),
         operators.LocalPath(),
         ConditionalOperator(operators.PostgresCredentials(), _on_onprem),
-        # MinioCredentials is the on-prem analog of TerraformOutputs: the
-        # *infrastructure layer* publishes the MinIO/S3 endpoint URL +
+        # ObjectStorageCredentials is the on-prem analog of TerraformOutputs: the
+        # *infrastructure layer* publishes the object storage S3 endpoint URL +
         # credentials into the head secrets store so every consumer (mlflow,
         # cortexgrid library on a laptop, CI runners, ray workers) reads a
         # single profile-agnostic key and gets a tailnet-reachable URL.
@@ -42,13 +42,13 @@ def build() -> Pipeline:
         #     (S3_ENDPOINT_URL = regional public S3 URL, S3_REGION,
         #     S3_BUCKET_NAME = the real S3 bucket, S3_ACCESS_KEY_ID/SECRET =
         #     the dgx IAM user). Running this operator on AWS would clobber
-        #     them with values that point at a MinIO that isn't even deployed
-        #     (the minio Argo App is excluded from the AWS bootstrap).
+        #     them with values that point at in-cluster object storage that has no
+        #     credentials on AWS.
         #   - On-prem has no terraform layer; the seed pipeline IS the
         #     infrastructure layer. It's the only place that knows the head's
         #     tailscale IP, which is required to compose a NodePort URL that
         #     works for both in-cluster pods AND tailnet clients.
-        ConditionalOperator(operators.MinioCredentials(), _on_onprem),
+        ConditionalOperator(operators.ObjectStorageCredentials(), _on_onprem),
         operators.BootstrapSecrets(),
         operators.ControlPlaneDetails(),
         operators.NodeLabel(role="head", strict=True),

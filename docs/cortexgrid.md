@@ -2,7 +2,7 @@
 
 # cortexgrid
 
-`cortexgrid` is a Python library that connects your ML code to a cortexgrid cluster. It wraps Ray, MLflow and S3/MinIO so your scripts don't need to know about URLs, credentials or service endpoints: you track experiments, run functions on the cluster's GPUs, checkpoint them, store files and serve models, all from plain Python.
+`cortexgrid` is a Python library that connects your ML code to a cortexgrid cluster. It wraps Ray, MLflow and S3-compatible object storage so your scripts don't need to know about URLs, credentials or service endpoints: you track experiments, run functions on the cluster's GPUs, checkpoint them, store files and serve models, all from plain Python.
 
 ## Setup
 
@@ -174,7 +174,7 @@ An attribute can hold any cloudpickle-compatible value (`ckpt.metric = 0.93`, `c
 
 ## Object storage
 
-The cluster has one bucket: S3 on AWS, MinIO on-prem. The same calls work on both.
+The cluster has one bucket: S3 on AWS, SeaweedFS on-prem. The same calls work on both.
 
 ```python
 cortexgrid.upload("data/output.parquet", dest_path="run-42/output.parquet")   # returns the s3:// URI
