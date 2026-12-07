@@ -32,7 +32,7 @@ spec:
               cat > /tmp/s3.json <<JSON
               {"identities": [{"name": "admin", "credentials": [{"accessKey": "${ACCESS_KEY_ID}", "secretKey": "${SECRET_ACCESS_KEY}"}], "actions": ["Admin", "Read", "List", "Tagging", "Write"]}]}
               JSON
-              exec weed server -dir=/data -ip.bind=0.0.0.0 -s3 -s3.port={{ .Values.services.objectStorage.port }} -s3.config=/tmp/s3.json
+              exec weed server -dir=/data -ip.bind=0.0.0.0 -volume.max=0 -master.volumeSizeLimitMB=1024 -s3 -s3.port={{ .Values.services.objectStorage.port }} -s3.config=/tmp/s3.json
           envFrom:
             - secretRef:
                 name: object-storage-credentials
